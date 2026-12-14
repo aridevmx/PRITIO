@@ -3,7 +3,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 
 // ── Helpers inline (la función es autónoma para desplegarse sin ../_shared) ──
 
-const APP_URL = Deno.env.get("PUBLIC_APP_URL") ?? "https://app.pritio.com.mx";
+const APP_URL = Deno.env.get("PUBLIC_APP_URL") ?? "https://pritio.clipot.com.mx/";
 
 const supabaseAdmin = createClient(
   Deno.env.get("SUPABASE_URL") ?? "",

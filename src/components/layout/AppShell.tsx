@@ -246,7 +246,6 @@ export function AppShell() {
           </button>
 
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <span aria-hidden className={cn("h-2.5 w-2.5 shrink-0 rounded-full", headerAccent)} />
             {currentWorkspace && (
               <WorkspaceSelector
                 currentWorkspace={currentWorkspace}
