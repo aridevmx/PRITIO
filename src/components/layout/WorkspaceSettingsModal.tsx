@@ -25,6 +25,8 @@ import { openUpgrade } from "@/features/billing/upgrade";
 import { PLAN_LABELS, PLAN_BADGE_CLASSES } from "@/features/billing/plans";
 import { MEMBER_TYPE_LABELS } from "@/lib/constants";
 import type { Invitation, MemberType, NotificationPreferences, WorkspaceRole } from "@/types";
+import { AppIcon } from "@/components/AppIcon";
+import { Heart, Link, X } from "@phosphor-icons/react";
 
 const TYPE_LABELS: Record<string, string> = {
   personal: "Personal",
@@ -288,9 +290,7 @@ function MembersManager({
             onClick={() => setInviteOpen(true)}
             className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line py-3 text-sm font-semibold text-ink-muted hover:border-pritio-blue hover:text-pritio-blue transition-colors"
           >
-            <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none">
-              <path d="M12 5.5C12 7.985 10 9 8 11C6 9 4 7.985 4 5.5C4 3.5 6 2 8 4C10 2 12 3.5 12 5.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-            </svg>
+            <AppIcon glyph={Heart} />
             Invitar miembros
           </button>
         ) : (
@@ -336,10 +336,7 @@ function MembersManager({
                         className="rounded-lg p-1 text-ink-muted hover:bg-pritio-blue/10 hover:text-pritio-blue transition-colors"
                         title="Copiar enlace de invitación"
                       >
-                        <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none">
-                          <path d="M6.5 9.5C7.5 10.5 8.5 10.5 9.5 9.5L12 7C13 6 13 4.5 12 3.5C11 2.5 9.5 2.5 8.5 3.5L7 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                          <path d="M9.5 6.5C8.5 5.5 7.5 5.5 6.5 6.5L4 9C3 10 3 11.5 4 12.5C5 13.5 6.5 13.5 7.5 12.5L9 11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
+                        <AppIcon glyph={Link} size="sm" />
                       </button>
                       <button
                         type="button"
@@ -347,9 +344,7 @@ function MembersManager({
                         className="rounded-lg p-1 text-ink-muted hover:bg-red-50 hover:text-red-500 transition-colors"
                         title="Cancelar invitación"
                       >
-                        <svg className="h-3.5 w-3.5" viewBox="0 0 12 12" fill="none">
-                          <path d="M3 3L9 9M9 3L3 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                        </svg>
+                        <AppIcon glyph={X} size="sm" />
                       </button>
                     </div>
                   </>
@@ -380,9 +375,7 @@ function MembersManager({
                               className="rounded-lg p-1 text-ink-muted hover:bg-red-50 hover:text-red-500 transition-colors"
                               title="Quitar miembro"
                             >
-                              <svg className="h-3.5 w-3.5" viewBox="0 0 12 12" fill="none">
-                                <path d="M3 3L9 9M9 3L3 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                              </svg>
+                              <AppIcon glyph={X} size="sm" />
                             </button>
                           )}
                         </>
@@ -397,9 +390,7 @@ function MembersManager({
                             className="rounded-lg p-1 text-ink-muted hover:bg-red-50 hover:text-red-500 transition-colors"
                             title="Eliminar responsable"
                           >
-                            <svg className="h-3.5 w-3.5" viewBox="0 0 12 12" fill="none">
-                              <path d="M3 3L9 9M9 3L3 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                            </svg>
+                            <AppIcon glyph={X} size="sm" />
                           </button>
                         </>
                       )}
@@ -516,6 +507,9 @@ export function WorkspaceSettingsModal({ workspaceId, onClose }: WorkspaceSettin
 
   const [name, setName] = useState(ws?.name ?? "");
   const [autoPromote, setAutoPromote] = useState(ws?.autoPromoteDueToDo ?? false);
+  const [myDayStartTime, setMyDayStartTime] = useState("06:00");
+  const [myDayResetTime, setMyDayResetTime] = useState("00:00");
+  const [myDayTimezone, setMyDayTimezone] = useState("America/Mexico_City");
   const [recapEnabled, setRecapEnabled] = useState(false);
   const [morningTime, setMorningTime] = useState("08:00");
   const [eveningTime, setEveningTime] = useState("18:00");
@@ -539,6 +533,9 @@ export function WorkspaceSettingsModal({ workspaceId, onClose }: WorkspaceSettin
     if (ws) {
       setName(ws.name);
       setAutoPromote(ws.autoPromoteDueToDo);
+      setMyDayStartTime(ws.myDayStartTime ?? "06:00");
+      setMyDayResetTime(ws.myDayResetTime ?? "00:00");
+      setMyDayTimezone(ws.myDayTimezone ?? "America/Mexico_City");
     }
   }, [ws]);
 
@@ -589,7 +586,13 @@ export function WorkspaceSettingsModal({ workspaceId, onClose }: WorkspaceSettin
     if (!ws) return;
     setSaving(true);
     try {
-      await apiUpdateWorkspace(ws.id, { name: name.trim() || ws.name, autoPromoteDueToDo: autoPromote });
+      await apiUpdateWorkspace(ws.id, { 
+        name: name.trim() || ws.name, 
+        autoPromoteDueToDo: autoPromote,
+        myDayStartTime,
+        myDayResetTime,
+        myDayTimezone,
+      });
       await refreshWorkspace();
       toast.success("Configuracion guardada");
     } catch {
@@ -689,16 +692,62 @@ export function WorkspaceSettingsModal({ workspaceId, onClose }: WorkspaceSettin
                       <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-700">Owner</span>
                     )}
                     <span className="text-xs text-ink-muted">{memberCount} miembro{memberCount !== 1 ? "s" : ""}</span>
+</div>
                   </div>
-                </div>
-                <button
+                  
+                  <div>
+                    <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-ink-muted">Mi día</p>
+                    <div className="overflow-hidden rounded-xl border border-line divide-y divide-line bg-surface-muted">
+                      <div className="px-3.5 py-3">
+                        <p className="text-sm font-medium text-ink">Horario de inicio del día</p>
+                        <p className="mt-0.5 text-xs leading-relaxed text-ink-muted">
+                          Cuándo empieza tu día para sugerencias y planificación en Mi día.
+                        </p>
+                        <input
+                          type="time"
+                          value={myDayStartTime}
+                          onChange={(e) => setMyDayStartTime(e.target.value)}
+                          className={inputClass + " mt-3"}
+                        />
+                      </div>
+                      <div className="px-3.5 py-3">
+                        <p className="text-sm font-medium text-ink">Hora de limpieza automática</p>
+                        <p className="mt-0.5 text-xs leading-relaxed text-ink-muted">
+                          A esta hora se limpian las tareas de Mi día para empezar de nuevo.
+                        </p>
+                        <input
+                          type="time"
+                          value={myDayResetTime}
+                          onChange={(e) => setMyDayResetTime(e.target.value)}
+                          className={inputClass + " mt-3"}
+                        />
+                      </div>
+                      <div className="px-3.5 py-3">
+                        <p className="text-sm font-medium text-ink">Zona horaria</p>
+                        <p className="mt-0.5 text-xs leading-relaxed text-ink-muted">
+                          Zona horaria para calcular el inicio y fin de tu día.
+                        </p>
+                        <select
+                          value={myDayTimezone}
+                          onChange={(e) => setMyDayTimezone(e.target.value)}
+                          className={inputClass + " mt-3"}
+                        >
+                          <option value="America/Mexico_City">America/Mexico City (UTC-6)</option>
+                          <option value="America/New_York">America/New York (UTC-5)</option>
+                          <option value="America/Los_Angeles">America/Los Angeles (UTC-8)</option>
+                          <option value="America/Argentina/Buenos_Aires">America/Buenos Aires (UTC-3)</option>
+                          <option value="Europe/Madrid">Europe/Madrid (UTC+1)</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
                   onClick={onClose}
                   aria-label="Cerrar configuración"
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-muted hover:text-ink transition-colors"
                 >
-                  <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none">
-                    <path d="M12 4L4 12M4 4L12 12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                  </svg>
+                  <AppIcon glyph={X} />
                 </button>
               </div>
             </div>

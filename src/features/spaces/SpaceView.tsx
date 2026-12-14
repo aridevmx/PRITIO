@@ -22,6 +22,15 @@ import {
 } from "@/features/spaces/WorkspaceGuide";
 import { WorkspaceSettingsModal } from "@/components/layout/WorkspaceSettingsModal";
 
+const VIEW_LABELS: Record<ViewKey, string> = {
+  cuadrantes: "Cuadrantes",
+  plan: "Plan",
+  kanban: "Tablero",
+  calendario: "Calendario",
+  docs: "Documentos",
+  indicadores: "Indicadores",
+};
+
 interface SpaceViewProps {
   space: SpaceKey;
   view: ViewKey;
@@ -31,7 +40,7 @@ interface SpaceViewProps {
 
 export function SpaceView({ space, view, onViewChange, calendarDate }: SpaceViewProps) {
   const meta = SPACES[space];
-  const { currentWorkspace, workspaces, members } = useWorkspace();
+  const { currentWorkspace, members } = useWorkspace();
   const { hasFeature } = useBilling();
   const { hiddenViews } = useViewPrefs();
   const { tasks, refresh, isLoading } = useTasks(
@@ -43,21 +52,16 @@ export function SpaceView({ space, view, onViewChange, calendarDate }: SpaceView
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  const isPendientes = space === "pendientes";
   const activeCount = tasks.filter((t) => !t.completed).length;
 
   const showGuide =
     !!currentWorkspace &&
     view === "cuadrantes" &&
-    !isPendientes &&
     !isLoading &&
     tasks.length === 0 &&
     !isWorkspaceGuideDismissed(currentWorkspace.id);
 
-  const isPersonal = currentWorkspace?.type === "personal" || space === "personal" || space === "pendientes";
-  const baseTabs: ViewKey[] = isPersonal
-    ? ["cuadrantes", "plan", "kanban", "calendario", "docs", "indicadores"]
-    : ["cuadrantes", "plan", "kanban", "calendario", "docs", "indicadores"];
+  const baseTabs: ViewKey[] = ["cuadrantes", "plan", "kanban", "calendario", "docs", "indicadores"];
   const availableTabs = baseTabs
     .filter((v) => !hiddenViews.includes(v))
     .filter((v) => v !== "plan" || hasFeature("plan_view"))
@@ -126,6 +130,24 @@ export function SpaceView({ space, view, onViewChange, calendarDate }: SpaceView
             </svg>
           </button>
         </div>
+
+        <div className="mt-1 flex gap-1.5 overflow-x-auto pb-1 lg:hidden" data-tour="vistas">
+          {availableTabs.map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => onViewChange(t)}
+              className={cn(
+                "shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors",
+                view === t
+                  ? "border-ink bg-ink text-white"
+                  : "border-line bg-surface text-ink-soft hover:text-ink",
+              )}
+            >
+              {VIEW_LABELS[t] ?? t}
+            </button>
+          ))}
+        </div>
       </div>
       {view === "cuadrantes" && showGuide && currentWorkspace && (
         <WorkspaceGuide
@@ -144,14 +166,12 @@ export function SpaceView({ space, view, onViewChange, calendarDate }: SpaceView
       {view === "cuadrantes" && !showGuide && (
         <QuadrantsView
           key={currentWorkspace?.id ?? "none"}
-          workspaceIds={isPendientes ? workspaces.map((w) => w.id) : undefined}
           refreshKey={refreshKey}
         />
       )}
       {view === "kanban" && (
         <QuadrantsView
           key={`kanban-${currentWorkspace?.id ?? "none"}`}
-          workspaceIds={isPendientes ? workspaces.map((w) => w.id) : undefined}
           refreshKey={refreshKey}
           variant="kanban"
         />

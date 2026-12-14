@@ -96,6 +96,9 @@ export interface Workspace {
   blockedDaysRequireApproval: boolean;
   autoPromoteDueToDo: boolean;
   graceUntil: string | null;
+  myDayStartTime: string;
+  myDayResetTime: string;
+  myDayTimezone: string;
   createdAt: string;
 }
 
@@ -121,7 +124,8 @@ export type PlanResource =
   | "blocked_days"
   | "workspaces"
   | "meetings"
-  | "events";
+  | "events"
+  | "premium_themes";
 
 /** Feature flags driven by plan_limits (no numeric quota). */
 export type PlanFeature =
@@ -141,6 +145,7 @@ export interface PlanLimits {
   assigneeLimit: number;
   blockedDayLimit: number;
   workspaceLimit: number;
+  subtaskLimit: number;
   meetingsPerMonth: number | null;
   eventsPerMonth: number | null;
   allowPlanView: boolean;
@@ -231,6 +236,11 @@ export interface Task {
   description: string | null;
   quadrant: Quadrant;
   kind: TaskKind;
+  /** Captura rápida pendiente de triaje (Inbox). */
+  inboxed: boolean;
+  /** Fecha local (YYYY-MM-DD) en que la tarea se agregó a "Mi día".
+      Se limpia sola cada 24 h: la vista solo muestra las que son de hoy. */
+  myDayDate: string | null;
   startDate: string | null;
   endDate: string | null;
   visibility: TaskVisibility;
@@ -288,6 +298,9 @@ export interface TaskSubtask {
   title: string;
   completed: boolean;
   position: number;
+  startDate: string | null;
+  dueDate: string | null;
+  quadrant: Quadrant | null;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -379,6 +392,9 @@ export interface WorkspaceRow {
   blocked_days_require_approval: boolean;
   auto_promote_due_to_do: boolean;
   grace_until: string | null;
+  my_day_start_time: string;
+  my_day_reset_time: string;
+  my_day_timezone: string;
   created_at: string;
 }
 
@@ -405,6 +421,7 @@ export interface PlanLimitsRow {
   assignee_limit: number;
   blocked_day_limit: number;
   workspace_limit: number;
+  subtask_limit: number;
   meetings_per_month: number | null;
   events_per_month: number | null;
   allow_plan_view: boolean;
@@ -454,6 +471,8 @@ export interface TaskRow {
   description: string | null;
   quadrant: Quadrant;
   kind: TaskKind;
+  inboxed: boolean;
+  my_day_date: string | null;
   start_date: string | null;
   end_date: string | null;
   visibility: TaskVisibility;
@@ -491,6 +510,9 @@ export interface TaskSubtaskRow {
   title: string;
   completed: boolean;
   position: number;
+  start_date: string | null;
+  due_date: string | null;
+  quadrant: Quadrant | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -530,6 +552,8 @@ export interface CreateTaskPayload {
   description?: string | null;
   quadrant: Quadrant;
   kind?: TaskKind;
+  inboxed?: boolean;
+  myDayDate?: string | null;
   startDate?: string | null;
   endDate?: string | null;
   visibility?: TaskVisibility;
@@ -553,6 +577,8 @@ export interface UpdateTaskPayload {
   description?: string | null;
   quadrant?: Quadrant;
   kind?: TaskKind;
+  inboxed?: boolean;
+  myDayDate?: string | null;
   startDate?: string | null;
   endDate?: string | null;
   visibility?: TaskVisibility;
