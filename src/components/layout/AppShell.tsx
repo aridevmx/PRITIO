@@ -14,7 +14,7 @@ import { UpgradeHost } from "@/features/billing/UpgradeHost";
 import { SpaceView } from "@/features/spaces/SpaceView";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { useBilling } from "@/features/billing/BillingProvider";
-import { spacesForWorkspaceType, spacePath, SLUG_TO_SPACE, SPACES } from "@/features/spaces/spaces";
+import { spacesForWorkspaceType, spacePath, SLUG_TO_SPACE } from "@/features/spaces/spaces";
 import type { SpaceKey } from "@/features/spaces/spaces";
 import type { ViewKey } from "@/components/layout/ViewTabs";
 import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
@@ -26,7 +26,6 @@ import { GlobalSearch } from "@/components/layout/GlobalSearch";
 import { RightWidgetPanel } from "@/components/layout/RightWidgetPanel";
 import { AppIcon } from "@/components/AppIcon";
 import { CalendarBlank, List } from "@phosphor-icons/react";
-import { cn } from "@/lib/utils";
 import { onAppEvent, emitAppEvent } from "@/lib/appEvents";
 import { QuadrantsView } from "@/features/tasks/QuadrantsView";
 import { AddTaskDialog } from "@/features/tasks/AddTaskDialog";
@@ -187,9 +186,6 @@ export function AppShell() {
   const handleViewChange = (key: ViewKey) => {
     if (activeSpace) navigate(spacePath(activeSpace, key));
   };
-
-  const headerAccent =
-    !isGlobal && activeSpace ? SPACES[activeSpace].accent.bg : (SPACES.personal?.accent.bg ?? "bg-pritio-purple");
 
   const renderMain = () => {
     if (isGlobal && globalView) {
