@@ -6,6 +6,8 @@ este proyecto cumple con [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-14
+
 ## [0.1.9] - 2026-09-06
 
 ## [0.1.8] - 2026-09-06
