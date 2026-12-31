@@ -50,75 +50,33 @@ export async function listMyPendingInvitations(): Promise<Invitation[]> {
 
   if (error) throw error;
 
-  const rows = data as InvitationRow[];
-  return rows.filter((r) => r.email === user.user!.email).map(mapInvitation);
+  const email = user.user.email.trim().toLowerCase();
+  return (data as InvitationRow[])
+    .filter((row) => row.email.trim().toLowerCase() === email)
+    .map(mapInvitation);
 }
 
-export async function acceptInvitation(invitation: Invitation): Promise<void> {
-  const user = (await supabase.auth.getUser()).data.user;
-  if (!user) throw new Error("Not authenticated");
-
-  const { error: acceptErr } = await supabase
-    .from("invitations")
-    .update({ accepted_at: new Date().toISOString() })
-    .eq("id", invitation.id);
-
-  if (acceptErr) throw acceptErr;
-
-  const { error: memberErr } = await supabase
-    .from("workspace_members")
-    .insert({
-      workspace_id: invitation.workspaceId,
-      user_id: user.id,
-      role: invitation.role,
-      member_type: invitation.memberType ?? null,
-    });
-
-  if (memberErr) throw memberErr;
-
-  const profile = await supabase
-    .from("profiles")
-    .select("full_name, email")
-    .eq("id", user.id)
-    .single();
-
-  if (profile.data) {
-    const { data: existing } = await supabase
-      .from("assignees")
-      .select("id")
-      .eq("workspace_id", invitation.workspaceId)
-      .eq("linked_user_id", user.id)
-      .maybeSingle();
-
-    if (!existing) {
-      const name = profile.data.full_name || profile.data.email?.split("@")[0] || "Miembro";
-      await supabase.from("assignees").insert({
-        workspace_id: invitation.workspaceId,
-        name,
-        color: "#" + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, "0"),
-        linked_user_id: user.id,
-      });
-    }
-  }
-}
-
-export async function rejectInvitation(invitationId: string): Promise<void> {
-  const { error } = await supabase
-    .from("invitations")
-    .delete()
-    .eq("id", invitationId);
-
-  if (error) throw error;
+export async function acceptInvitation(invitationId: string): Promise<string | null> {
+  const { data, error } = await supabase.rpc("accept_invitation", {
+    p_invitation_id: invitationId,
+  });
+  if (error?.code === "22P02") return null;
+  if (error) throw new Error(error.message);
+  return data as string | null;
 }
 
 export async function cancelInvitation(invitationId: string): Promise<void> {
   const { error } = await supabase
     .from("invitations")
     .delete()
-    .eq("id", invitationId);
+    .eq("id", invitationId)
+    .select("id")
+    .single();
 
   if (error) throw error;
 }
+
+export const rejectInvitation = cancelInvitation;
 
 export async function checkEmailHasInvitation(email: string): Promise<boolean> {
   const { data, error } = await supabase.rpc("check_email_has_invitation", {

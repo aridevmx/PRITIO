@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { listMyPendingInvitations, acceptInvitation, rejectInvitation } from "@/features/invitations/api";
+import { parsePlanLimitError } from "@/features/billing/guarded";
 import { useToast } from "@/components/Toast";
 import { useWorkspace } from "@/features/workspaces/WorkspaceProvider";
 import { formatRelativeTime } from "@/features/tasks/dates";
@@ -101,12 +102,21 @@ export function PendingInvitationsPopover() {
   async function handleAccept(inv: Invitation) {
     setProcessing(inv.id);
     try {
-      await acceptInvitation(inv);
-      toast.success(`Te uniste a ${workspaceNames[inv.workspaceId] ?? "un workspace"}`);
+      const workspaceName = await acceptInvitation(inv.id);
+      if (workspaceName === null) {
+        setInvitations((prev) => prev.filter((i) => i.id !== inv.id));
+        toast.error("La invitación ya no está disponible");
+        return;
+      }
+      toast.success(`Te uniste a ${workspaceName}`);
       setInvitations((prev) => prev.filter((i) => i.id !== inv.id));
       await refresh();
-    } catch {
-      toast.error("Error al aceptar invitación");
+    } catch (error) {
+      toast.error(
+        parsePlanLimitError(error) === "members"
+          ? "El espacio alcanzó su límite de miembros"
+          : "Error al aceptar invitación",
+      );
     } finally {
       setProcessing(null);
     }

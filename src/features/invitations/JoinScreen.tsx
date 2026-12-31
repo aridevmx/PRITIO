@@ -3,15 +3,16 @@ import { useParams, useNavigate } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
 import { acceptInvitation } from "@/features/invitations/api";
 import { PritioLogo } from "@/components/PritioLogo";
-import type { Invitation, MemberType, WorkspaceRole } from "@/types";
+import { parsePlanLimitError } from "@/features/billing/guarded";
 
-type JoinState = "loading" | "not_authenticated" | "not_found" | "accepted" | "error";
+type JoinState = "loading" | "not_authenticated" | "not_found" | "accepted" | "full" | "error";
 
 export function JoinScreen() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [state, setState] = useState<JoinState>("loading");
   const [workspaceName, setWorkspaceName] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!id) {
@@ -20,71 +21,40 @@ export function JoinScreen() {
     }
     const invitationId: string = id;
 
+    let active = true;
+
     async function process() {
-      const { data: { session } } = await supabase.auth.getSession();
-
-      if (!session?.user) {
-        localStorage.setItem("pritio-pending-invitation", invitationId);
-        setState("not_authenticated");
-        return;
-      }
-
+      setState("loading");
       try {
-        const { data: inv } = await supabase
-          .from("invitations")
-          .select("id, workspace_id, accepted_at, role, member_type")
-          .eq("id", id)
-          .maybeSingle();
+        const { data: { session }, error } = await supabase.auth.getSession();
+        if (!active) return;
+        if (error) throw error;
 
-        if (!inv) {
+        if (!session?.user) {
+          localStorage.setItem("pritio-pending-invitation", invitationId);
+          setState("not_authenticated");
+          return;
+        }
+
+        const name = await acceptInvitation(invitationId);
+        if (!active) return;
+        if (name === null) {
           setState("not_found");
           return;
         }
 
-        if (inv.accepted_at) {
-          setState("accepted");
-          return;
-        }
-
-        const { data: ws } = await supabase
-          .from("workspaces")
-          .select("name")
-          .eq("id", inv.workspace_id)
-          .single();
-
-        setWorkspaceName((ws as { name: string } | null)?.name ?? "");
-
-        const { data: existing } = await supabase
-          .from("workspace_members")
-          .select("id")
-          .eq("workspace_id", inv.workspace_id)
-          .eq("user_id", session.user.id)
-          .maybeSingle();
-
-        if (existing) {
-          setState("accepted");
-          return;
-        }
-
-        await acceptInvitation({
-          id: inv.id,
-          workspaceId: inv.workspace_id,
-          email: "",
-          role: inv.role as WorkspaceRole,
-          memberType: inv.member_type as MemberType | null,
-          invitedBy: "",
-          acceptedAt: null,
-          createdAt: "",
-        } as Invitation);
-
+        setWorkspaceName(name);
         setState("accepted");
-      } catch {
-        setState("error");
+      } catch (error) {
+        if (active) setState(parsePlanLimitError(error) === "members" ? "full" : "error");
       }
     }
 
     void process();
-  }, [id]);
+    return () => {
+      active = false;
+    };
+  }, [id, attempt]);
 
   if (state === "not_authenticated") {
     return (
@@ -164,17 +134,19 @@ export function JoinScreen() {
             </>
           )}
 
-          {state === "error" && (
+          {(state === "error" || state === "full") && (
             <>
               <h2 className="text-xl font-bold text-ink">Error al aceptar</h2>
               <p className="mt-2 text-sm text-ink-soft">
-                Ocurrió un error al procesar la invitación. Intenta de nuevo.
+                {state === "full"
+                  ? "El espacio alcanzó su límite de miembros. Puedes reintentar cuando haya lugar."
+                  : "Ocurrió un error al procesar la invitación. Intenta de nuevo."}
               </p>
               <button
-                onClick={() => navigate("/", { replace: true })}
+                onClick={() => setAttempt((previous) => previous + 1)}
                 className="mt-6 w-full rounded-xl border border-line px-4 py-2.5 text-sm font-semibold text-ink-soft hover:bg-surface-muted transition-colors"
               >
-                Volver
+                Reintentar
               </button>
             </>
           )}
