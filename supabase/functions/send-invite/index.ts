@@ -29,6 +29,8 @@ interface ProfileRecord {
   full_name: string;
 }
 
+const INVITATION_APP_URL = (Deno.env.get("INVITATION_APP_URL")?.trim() || APP_URL).replace(/\/+$/, "");
+
 Deno.serve(async (req: Request) => {
   const cors = handleCors(req);
   if (cors) return cors;
@@ -119,7 +121,7 @@ Deno.serve(async (req: Request) => {
 
     const inviterProfile = inviter as unknown as ProfileRecord | null;
 
-    const inviteLink = `${APP_URL}/invitacion/${inv.id}`;
+    const inviteLink = `${INVITATION_APP_URL}/invitacion/${inv.id}`;
     const roleLabel = buildRoleLabel(inv.role);
     const invitedByName = inviterProfile?.full_name || "Alguien";
 
