@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { supabase } from "@/lib/supabase";
-import { fetchProfile } from "@/features/auth/api";
+import { useAuth } from "@/features/auth/AuthProvider";
 import {
   listWorkspaces,
   deleteWorkspace as apiDeleteWorkspace,
@@ -22,13 +22,14 @@ import type {
   WorkspaceType,
 } from "@/types";
 
-let bootstrapCreatePromise: Promise<void> | null = null;
+const pendingPersonalWorkspaces = new Map<string, Promise<void>>();
 
 interface WorkspaceContextValue {
   currentWorkspace: Workspace | null;
   workspaces: Workspace[];
   members: WorkspaceMember[];
   loading: boolean;
+  workspacesLoaded: boolean;
   currentMember: WorkspaceMember | null;
 
   profile: Profile | null;
@@ -52,6 +53,8 @@ interface WorkspaceProviderProps {
 }
 
 export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
+  const { user, profile } = useAuth();
+  const userId = user?.id;
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [members, setMembers] = useState<WorkspaceMember[]>([]);
   const [currentWorkspace, setCurrentWorkspace] = useState<Workspace | null>(
@@ -60,8 +63,8 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
   const [currentMember, setCurrentMember] = useState<WorkspaceMember | null>(
     null,
   );
-  const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [workspacesLoaded, setWorkspacesLoaded] = useState(false);
 
   const currentWorkspaceRef = useRef(currentWorkspace);
   currentWorkspaceRef.current = currentWorkspace;
@@ -69,33 +72,30 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
   const loadWorkspaces = useCallback(async (userId: string) => {
     try {
       let wsList = await listWorkspaces();
-      const userProfile = await fetchProfile(userId);
 
       if (wsList.length === 0) {
-        bootstrapCreatePromise ??= (async () => {
-          try {
-            const { error } = await supabase.rpc("create_workspace", {
-              p_name: "Personal",
-              p_type: "personal",
-              p_user_id: userId,
-            });
-            if (error) {
-              console.warn("[WorkspaceProvider] create_workspace failed:", error);
+        let pendingCreate = pendingPersonalWorkspaces.get(userId);
+        if (!pendingCreate) {
+          pendingCreate = (async () => {
+            try {
+              const { error } = await supabase.rpc("create_workspace", {
+                p_name: "Personal",
+                p_type: "personal",
+                p_user_id: userId,
+              });
+              if (error) throw error;
+            } finally {
+              pendingPersonalWorkspaces.delete(userId);
             }
-          } catch (err) {
-            console.warn("[WorkspaceProvider] create_workspace failed:", err);
-          }
-        })();
-        try {
-          await bootstrapCreatePromise;
-        } finally {
-          bootstrapCreatePromise = null;
+          })();
+          pendingPersonalWorkspaces.set(userId, pendingCreate);
         }
+        await pendingCreate;
         wsList = await listWorkspaces();
       }
 
       setWorkspaces(wsList);
-      setProfile(userProfile);
+      setWorkspacesLoaded(true);
 
       if (wsList.length > 0) {
         const savedId = typeof localStorage !== "undefined" ? localStorage.getItem("pritio-workspace-id") : null;
@@ -120,10 +120,8 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
   }, []);
 
   const refresh = useCallback(async () => {
-    const user = (await supabase.auth.getUser()).data.user;
-    if (!user) return;
-    await loadWorkspaces(user.id);
-  }, [loadWorkspaces]);
+    if (userId) await loadWorkspaces(userId);
+  }, [loadWorkspaces, userId]);
 
   const switchWorkspace = useCallback(
     async (id: string) => {
@@ -189,106 +187,30 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
 
   useEffect(() => {
     let cancelled = false;
-
-    async function init() {
-      try {
-        const {
-          data: { session },
-        } = await supabase.auth.getSession();
-
-        if (cancelled) return;
-        if (!session?.user) {
-          setLoading(false);
-          return;
-        }
-
-        await loadWorkspaces(session.user.id);
-      } catch (err) {
-        console.error("[WorkspaceProvider] init error:", err);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-
-    void init();
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      if (cancelled) return;
-
-      try {
-        if (!session?.user) {
-          setWorkspaces([]);
-          setMembers([]);
-          setCurrentWorkspace(null);
-          setCurrentMember(null);
-          setProfile(null);
-          setLoading(false);
-          return;
-        }
-
-        await loadWorkspaces(session.user.id);
-      } catch (err) {
-        console.error("[WorkspaceProvider] onAuthStateChange error:", err);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+    void refresh().finally(() => {
+      if (!cancelled) setLoading(false);
     });
-
-    return () => {
-      cancelled = true;
-      subscription.unsubscribe();
-    };
-  }, [loadWorkspaces]);
-
-  const userIdRef = useRef<string | null>(null);
+    return () => { cancelled = true; };
+  }, [refresh]);
 
   useEffect(() => {
-    let cancelled = false;
+    if (!userId) return;
+    const channel = supabase
+      .channel("workspace_members_changes")
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "workspace_members",
+          filter: `user_id=eq.${userId}`,
+        },
+        () => { void refresh(); },
+      )
+      .subscribe();
 
-    async function subscribe() {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-
-      if (cancelled) return;
-      const uid = session?.user?.id ?? null;
-      userIdRef.current = uid;
-      if (!uid) return;
-
-      const channel = supabase
-        .channel("workspace_members_changes")
-        .on(
-          "postgres_changes",
-          {
-            event: "*",
-            schema: "public",
-            table: "workspace_members",
-            filter: `user_id=eq.${uid}`,
-          },
-          () => {
-            void refresh();
-          },
-        )
-        .subscribe();
-
-      return () => {
-        void supabase.removeChannel(channel);
-      };
-    }
-
-    let cleanupFn: (() => void) | undefined;
-
-    void subscribe().then((cleanup) => {
-      if (!cancelled) cleanupFn = cleanup;
-    });
-
-    return () => {
-      cancelled = true;
-      cleanupFn?.();
-    };
-  }, [refresh]);
+    return () => { void supabase.removeChannel(channel); };
+  }, [userId, refresh]);
 
   const isOwner = currentMember?.role === "owner";
   const isAdmin =
@@ -306,6 +228,7 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
     workspaces,
     members,
     loading,
+    workspacesLoaded,
     currentMember,
     profile,
     isOwner,

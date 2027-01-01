@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -19,6 +20,7 @@ interface AuthContextValue {
   user: User | null;
   profile: Profile | null;
   loading: boolean;
+  sessionReady: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, fullName: string) => Promise<{ needsConfirmation: boolean }>;
   signInWithMagicLink: (email: string) => Promise<void>;
@@ -37,14 +39,16 @@ interface AuthProviderProps {
 export function AuthProvider({ children }: AuthProviderProps) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [sessionReady, setSessionReady] = useState(false);
+  const [profileReadyFor, setProfileReadyFor] = useState<string | null>(null);
+  const userId = user?.id;
+  const email = user?.email ?? "";
+  const fullName = typeof user?.user_metadata.full_name === "string"
+    ? user.user_metadata.full_name
+    : "";
+  const currentUserId = useRef(userId);
+  currentUserId.current = userId;
   const navigate = useNavigate();
-
-  const loadProfile = useCallback(async (userId: string) => {
-    const p = await fetchProfile(userId);
-    setProfile(p);
-    return p;
-  }, []);
 
   const signIn = useCallback(async (email: string, password: string) => {
     const { error } = await supabase.auth.signInWithPassword({
@@ -65,16 +69,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       });
       if (error) throw error;
 
-      const needsConfirmation = !data.session;
-
-      if (data.user && data.session) {
-        await upsertProfile(data.user.id, {
-          email,
-          full_name: fullName,
-        });
-      }
-
-      return { needsConfirmation };
+      return { needsConfirmation: !data.session };
     },
     [],
   );
@@ -104,75 +99,52 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, []);
 
   const refreshProfile = useCallback(async () => {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (user) {
-      await loadProfile(user.id);
-    }
-  }, [loadProfile]);
+    if (!userId) return;
+    const nextProfile = await fetchProfile(userId);
+    if (currentUserId.current === userId) setProfile(nextProfile);
+  }, [userId]);
 
   const signOut = useCallback(async () => {
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
-    setUser(null);
-    setProfile(null);
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function init() {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-
-      if (cancelled) return;
-
-      if (session?.user) {
-        setUser(session.user);
-        await loadProfile(session.user.id);
-      }
-
-      if (!cancelled) setLoading(false);
-    }
-
-    void init();
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      if (cancelled) return;
-
-      if (session?.user) {
-        setUser(session.user);
-
-        try {
-          const existingProfile = await loadProfile(session.user.id);
-
-          if (!existingProfile) {
-            const fullName =
-              (session.user.user_metadata?.full_name as string) ?? "";
-            await upsertProfile(session.user.id, {
-              email: session.user.email ?? "",
-              full_name: fullName,
-            });
-            await loadProfile(session.user.id);
-          }
-        } catch (err) {
-          console.error("[AuthProvider] Error during profile/workspace setup:", err);
-        }
-      } else {
-        setUser(null);
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      // Supabase can hold its auth lock while dispatching this callback.
+      // Profile and workspace requests must happen outside the callback.
+      const nextUser = session?.user ?? null;
+      setUser(nextUser);
+      if (!nextUser) {
         setProfile(null);
+        setProfileReadyFor(null);
       }
-
-      if (!cancelled) setLoading(false);
+      setSessionReady(true);
     });
 
-    return () => {
-      cancelled = true;
-      subscription.unsubscribe();
-    };
-  }, [loadProfile]);
+    return () => subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+
+    async function loadProfile(id: string) {
+      try {
+        const existing = await fetchProfile(id);
+        if (cancelled) return;
+        const nextProfile = existing ?? await upsertProfile(id, { email, full_name: fullName });
+        if (!cancelled) setProfile(nextProfile);
+      } catch (err) {
+        if (!cancelled) console.error("[AuthProvider] Profile load failed:", err);
+      } finally {
+        if (!cancelled) setProfileReadyFor(id);
+      }
+    }
+
+    void loadProfile(userId);
+    return () => { cancelled = true; };
+  }, [userId, email, fullName]);
 
   // Desktop: completa el flujo de auth cuando el wrapper recibe un deep link
   // `pritio://auth...` (magic link o recuperación de contraseña).
@@ -211,8 +183,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   const value: AuthContextValue = {
     user,
-    profile,
-    loading,
+    profile: userId && profile?.id === userId ? profile : null,
+    loading: !sessionReady || Boolean(userId && profileReadyFor !== userId),
+    sessionReady,
     signIn,
     signUp,
     signInWithMagicLink,

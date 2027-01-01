@@ -1,5 +1,5 @@
 import { BrowserRouter, Routes, Route, Outlet, useNavigate, useLocation } from "react-router-dom";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ToastProvider } from "@/components/Toast";
 import { AuthProvider, useAuth } from "@/features/auth/AuthProvider";
@@ -30,11 +30,11 @@ function PendingInvitationRedirect() {
   return null;
 }
 
-function AuthenticatedApp() {
-  const { loading } = useWorkspace();
+function AuthenticatedApp({ startedAt }: { startedAt: number }) {
+  const { loading, workspacesLoaded } = useWorkspace();
 
   if (loading) {
-    return <LogoLoader />;
+    return <LogoLoader stage={workspacesLoaded ? "members" : "workspaces"} startedAt={startedAt} />;
   }
 
   return <Outlet />;
@@ -63,33 +63,29 @@ function RootRedirect() {
     }
   }, [authLoading, wsLoading, user, navigate, location.pathname]);
 
-  if (authLoading || wsLoading) {
-    return <LogoLoader />;
-  }
-
-  if (!user) {
-    return <AuthScreen />;
-  }
-
   return null;
 }
 
 function Root() {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, sessionReady } = useAuth();
+  const startedAt = useRef<number | null>(null);
 
-  if (authLoading) {
-    return <LogoLoader />;
-  }
-
-  if (!user) {
+  if (!authLoading && !user) {
+    startedAt.current = null;
     return <AuthScreen />;
   }
 
+  startedAt.current ??= Date.now();
+
+  if (authLoading || !user) {
+    return <LogoLoader stage={sessionReady ? "profile" : "session"} startedAt={startedAt.current} />;
+  }
+
   return (
-    <WorkspaceProvider>
+    <WorkspaceProvider key={user.id}>
       <BillingProvider>
         <RootRedirect />
-        <AuthenticatedApp />
+        <AuthenticatedApp startedAt={startedAt.current} />
         <OfflineBanner />
       </BillingProvider>
     </WorkspaceProvider>
