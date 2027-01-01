@@ -31,14 +31,19 @@ interface ProfileRecord {
 
 const INVITATION_APP_URL = (Deno.env.get("INVITATION_APP_URL")?.trim() || APP_URL).replace(/\/+$/, "");
 
+const invitationOrigin = URL.canParse(INVITATION_APP_URL)
+  ? new URL(INVITATION_APP_URL).origin
+  : undefined;
+
 Deno.serve(async (req: Request) => {
-  const cors = handleCors(req);
+  const headers = corsHeaders(req, invitationOrigin);
+  const cors = handleCors(req, headers);
   if (cors) return cors;
 
   if (req.method !== "POST") {
     return new Response(JSON.stringify({ error: "Method not allowed" }), {
       status: 405,
-      headers: { ...corsHeaders(req), "Content-Type": "application/json" },
+      headers: { ...headers, "Content-Type": "application/json" },
     });
   }
 
@@ -48,7 +53,7 @@ Deno.serve(async (req: Request) => {
     if (!invitationId) {
       return new Response(JSON.stringify({ error: "invitationId is required" }), {
         status: 400,
-        headers: { ...corsHeaders(req), "Content-Type": "application/json" },
+        headers: { ...headers, "Content-Type": "application/json" },
       });
     }
 
@@ -57,7 +62,7 @@ Deno.serve(async (req: Request) => {
     if (!caller.userId) {
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
         status: 401,
-        headers: { ...corsHeaders(req), "Content-Type": "application/json" },
+        headers: { ...headers, "Content-Type": "application/json" },
       });
     }
 
@@ -70,7 +75,7 @@ Deno.serve(async (req: Request) => {
     if (invError || !invitation) {
       return new Response(JSON.stringify({ error: "Invitation not found" }), {
         status: 404,
-        headers: { ...corsHeaders(req), "Content-Type": "application/json" },
+        headers: { ...headers, "Content-Type": "application/json" },
       });
     }
 
@@ -79,7 +84,7 @@ Deno.serve(async (req: Request) => {
     if (inv.accepted_at) {
       return new Response(JSON.stringify({ error: "Invitation already accepted" }), {
         status: 400,
-        headers: { ...corsHeaders(req), "Content-Type": "application/json" },
+        headers: { ...headers, "Content-Type": "application/json" },
       });
     }
 
@@ -94,7 +99,7 @@ Deno.serve(async (req: Request) => {
     if (!member) {
       return new Response(JSON.stringify({ error: "Forbidden" }), {
         status: 403,
-        headers: { ...corsHeaders(req), "Content-Type": "application/json" },
+        headers: { ...headers, "Content-Type": "application/json" },
       });
     }
 
@@ -107,7 +112,7 @@ Deno.serve(async (req: Request) => {
     if (wsError || !workspace) {
       return new Response(JSON.stringify({ error: "Workspace not found" }), {
         status: 404,
-        headers: { ...corsHeaders(req), "Content-Type": "application/json" },
+        headers: { ...headers, "Content-Type": "application/json" },
       });
     }
 
@@ -140,13 +145,13 @@ Deno.serve(async (req: Request) => {
 
     return new Response(JSON.stringify({ sent, inviteLink }), {
       status: 200,
-      headers: { ...corsHeaders(req), "Content-Type": "application/json" },
+      headers: { ...headers, "Content-Type": "application/json" },
     });
   } catch (err) {
     console.error("send-invite error:", err);
     return new Response(JSON.stringify({ error: "Internal server error" }), {
       status: 500,
-      headers: { ...corsHeaders(req), "Content-Type": "application/json" },
+      headers: { ...headers, "Content-Type": "application/json" },
     });
   }
 });

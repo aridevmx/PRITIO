@@ -33,10 +33,12 @@ export function isAllowedOrigin(origin: string | null | undefined): boolean {
  * Per-request CORS headers for browser-facing endpoints. The origin is echoed
  * only when it is allowed; anything else gets no ACAO header (browser blocks it).
  */
-export function corsHeaders(req?: Request): Record<string, string> {
+export function corsHeaders(req?: Request, additionalOrigin?: string): Record<string, string> {
   const origin = req?.headers.get("Origin") ?? null;
-  if (!isAllowedOrigin(origin)) return { ...BASE_HEADERS };
-  return { ...BASE_HEADERS, "Access-Control-Allow-Origin": origin as string };
+  if (!origin || (origin !== additionalOrigin && !isAllowedOrigin(origin))) {
+    return { ...BASE_HEADERS };
+  }
+  return { ...BASE_HEADERS, "Access-Control-Allow-Origin": origin };
 }
 
 /**
