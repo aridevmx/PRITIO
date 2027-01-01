@@ -13,6 +13,7 @@ import { useBilling } from "@/features/billing/BillingProvider";
 import { PLAN_LABELS, PLAN_BADGE_CLASSES } from "@/features/billing/plans";
 import { AppIcon } from "@/components/AppIcon";
 import { X, CaretRight } from "@phosphor-icons/react";
+import { NOTES_AND_BILLING_ENABLED } from "@/lib/featureAvailability";
 
 export type TabId =
   | "identity"
@@ -98,14 +99,14 @@ export function AccountSidebarModal({ onClose, initialTab }: { onClose: () => vo
                 </h2>
                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                   <span className="truncate text-xs text-ink-muted">{profile?.email}</span>
-                  <span
+                  {NOTES_AND_BILLING_ENABLED && <span
                     className={cn(
                       "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider",
                       PLAN_BADGE_CLASSES[effectivePlan],
                     )}
                   >
                     {PLAN_LABELS[effectivePlan]}
-                  </span>
+                  </span>}
                 </div>
               </div>
             </div>
@@ -142,6 +143,7 @@ export function AccountSidebarModal({ onClose, initialTab }: { onClose: () => vo
               </button>
             ))}
 
+            {NOTES_AND_BILLING_ENABLED && <>
             {/* Plan shortcut */}
             <div className="border-t border-line my-2" />
             <button
@@ -161,6 +163,7 @@ export function AccountSidebarModal({ onClose, initialTab }: { onClose: () => vo
               <span className="truncate">Plan y facturación</span>
               <AppIcon glyph={CaretRight} className="ml-auto text-ink-muted" />
             </button>
+            </>}
           </nav>
 
           {/* Footer - Sign out */}

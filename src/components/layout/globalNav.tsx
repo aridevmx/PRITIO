@@ -8,6 +8,7 @@ import {
   Tray,
 } from "@phosphor-icons/react";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
+import { NOTES_AND_BILLING_ENABLED } from "@/lib/featureAvailability";
 
 export type GlobalViewKey =
   | "inbox"
@@ -32,7 +33,7 @@ export interface GlobalViewMeta {
   };
 }
 
-export const GLOBAL_VIEWS: GlobalViewMeta[] = [
+const ALL_GLOBAL_VIEWS: GlobalViewMeta[] = [
   {
     key: "inbox",
     path: "/inbox",
@@ -83,6 +84,10 @@ export const GLOBAL_VIEWS: GlobalViewMeta[] = [
     accent: { text: "text-pritio-green", bg: "bg-pritio-green", softBg: "bg-pritio-green/10" },
   },
 ];
+
+export const GLOBAL_VIEWS = ALL_GLOBAL_VIEWS.filter(
+  (view) => NOTES_AND_BILLING_ENABLED || view.key !== "docs",
+);
 
 export function globalViewFromPath(pathname: string): GlobalViewKey | null {
   switch (pathname) {

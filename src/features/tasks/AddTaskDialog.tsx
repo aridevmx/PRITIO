@@ -17,6 +17,7 @@ import { onAppEvent } from "@/lib/appEvents";
 import { cn } from "@/lib/utils";
 import { todayStr } from "@/lib/utils";
 import { listDocs, linkDocToTask, type Doc } from "@/features/docs/api";
+import { NOTES_AND_BILLING_ENABLED } from "@/lib/featureAvailability";
 import type { CreateTaskPayload, TaskKind, Quadrant } from "@/types";
 
 export interface CreateTaskDialogOptions {
@@ -257,7 +258,7 @@ export function AddTaskDialog() {
             </p>
           )}
 
-          <div className="flex items-center gap-2">
+          {NOTES_AND_BILLING_ENABLED && <div className="flex items-center gap-2">
             <span className="w-8 shrink-0 text-[11px] font-medium text-ink-muted">Notas</span>
             <button
               ref={anchorRef}
@@ -278,9 +279,9 @@ export function AddTaskDialog() {
                   : "Vincular nota (documento)"}
               </span>
             </button>
-          </div>
+          </div>}
 
-          {docsOpen &&
+          {NOTES_AND_BILLING_ENABLED && docsOpen &&
             createPortal(
               <div
                 ref={panelRef}

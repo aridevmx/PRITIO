@@ -35,6 +35,7 @@ import { useToast } from "@/components/Toast";
 import { supabase } from "@/lib/supabase";
 import { createTask as apiCreateTask, updateTask as apiUpdateTask, listSubtasks, createSubtasks, updateSubtask, deleteSubtasks, listComments, createComment, deleteComment, listTaskReminders, saveTaskReminders, type TaskComment } from "@/features/tasks/api";
 import { listDocsForTask, listDocs, linkDocToTask, unlinkDocFromTask, createDoc } from "@/features/docs/api";
+import { NOTES_AND_BILLING_ENABLED } from "@/lib/featureAvailability";
 import { TemplatePicker } from "@/features/docs/TemplatePicker";
 import { ProjectPicker } from "@/features/projects/ProjectPicker";
 import { AssigneePicker } from "@/features/tasks/AssigneePicker";
@@ -1983,7 +1984,7 @@ export function TaskFormDialog({
             )}
 
             {/* Documentos vinculados — a la derecha */}
-            <div className="space-y-2 border-t border-line/60 pt-3">
+            {NOTES_AND_BILLING_ENABLED && <div className="space-y-2 border-t border-line/60 pt-3">
               <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">Documentos</p>
               {linkedDocs.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
@@ -2015,11 +2016,11 @@ export function TaskFormDialog({
               >
                 + Vincular documento
               </button>
-            </div>
+            </div>}
           </aside>
         </div>
 
-        {docsPickerOpen &&
+        {NOTES_AND_BILLING_ENABLED && docsPickerOpen &&
           createPortal(
             <div
               ref={docsPanelRef}

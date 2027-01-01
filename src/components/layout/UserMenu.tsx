@@ -29,6 +29,7 @@ import {
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 import { emitAppEvent } from "@/lib/appEvents";
 import type { Profile } from "@/types";
+import { NOTES_AND_BILLING_ENABLED } from "@/lib/featureAvailability";
 
 interface UserMenuProps {
   profile: Profile | null;
@@ -217,7 +218,7 @@ export function UserMenu({ profile, onSignOut, children }: UserMenuProps) {
             </p>
           </div>
         </div>
-        <div className="relative mt-2.5">
+        {NOTES_AND_BILLING_ENABLED && <div className="relative mt-2.5">
           <button
             type="button"
             onClick={() => {
@@ -233,7 +234,7 @@ export function UserMenu({ profile, onSignOut, children }: UserMenuProps) {
             Plan {PLAN_LABELS[effectivePlan]}
             <AppIcon glyph={CaretRight} size="xs" />
           </button>
-        </div>
+        </div>}
       </div>
 
       <div className="h-px bg-line/60" />
@@ -245,7 +246,7 @@ export function UserMenu({ profile, onSignOut, children }: UserMenuProps) {
           label="Mi cuenta"
           onClick={() => openAccount("identity")}
         />
-        <MenuItem
+        {NOTES_AND_BILLING_ENABLED && <MenuItem
           ref={registerItem(billingIndex)}
           icon={Wallet}
           label="Suscripción y facturación"
@@ -253,7 +254,7 @@ export function UserMenu({ profile, onSignOut, children }: UserMenuProps) {
             close();
             setShowSubscriptions(true);
           }}
-        />
+        />}
       </div>
 
       <div className="h-px bg-line/40" />

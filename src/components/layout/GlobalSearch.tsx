@@ -5,6 +5,7 @@ import { useWorkspace } from "@/features/workspaces/WorkspaceProvider";
 import { usePopover } from "@/hooks/usePopover";
 import { cn } from "@/lib/utils";
 import { getTask } from "@/features/tasks/api";
+import { NOTES_AND_BILLING_ENABLED } from "@/lib/featureAvailability";
 import { TaskFormDialog } from "@/features/tasks/TaskFormDialog";
 import {
   searchGlobal,
@@ -127,9 +128,11 @@ export function GlobalSearch() {
     results.events.forEach((t) =>
       rows.push({ key: `ev:${t.id}`, id: t.id, workspaceId: t.workspaceId, title: t.title, kind: "event", completed: t.completed, date: t.date }),
     );
-    results.docs.forEach((d) =>
-      rows.push({ key: `doc:${d.id}`, id: d.id, workspaceId: d.workspaceId, title: d.title, kind: "doc" }),
-    );
+    if (NOTES_AND_BILLING_ENABLED) {
+      results.docs.forEach((d) =>
+        rows.push({ key: `doc:${d.id}`, id: d.id, workspaceId: d.workspaceId, title: d.title, kind: "doc" }),
+      );
+    }
     results.members.forEach((m) =>
       rows.push({ key: `mem:${m.id}`, id: m.id, workspaceId: m.workspaceId, title: m.name, kind: "member", color: m.color }),
     );

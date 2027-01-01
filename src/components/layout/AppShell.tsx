@@ -34,13 +34,15 @@ import { DocsGlobalView } from "@/features/docs/DocsGlobalView";
 import { StatsGlobalView } from "@/features/stats/StatsGlobalView";
 import { CalendarGlobalView } from "@/features/calendar/CalendarGlobalView";
 import { WorkspaceSelector } from "@/components/layout/WorkspaceSelector";
+import { NOTES_AND_BILLING_ENABLED } from "@/lib/featureAvailability";
 
 const LAST_ROUTE_KEY = "pritio:lastRoute";
 
 function baseViewsFor(_workspaceType: string, _space: SpaceKey): ViewKey[] {
   void _workspaceType;
   void _space;
-  return ["cuadrantes", "plan", "kanban", "calendario", "docs", "indicadores"];
+  const views: ViewKey[] = ["cuadrantes", "plan", "kanban", "calendario", "docs", "indicadores"];
+  return NOTES_AND_BILLING_ENABLED ? views : views.filter((view) => view !== "docs");
 }
 
 export function AppShell() {
@@ -171,6 +173,10 @@ export function AppShell() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [handleCreateTask]);
 
+  if (globalView === "docs" && !NOTES_AND_BILLING_ENABLED) {
+    return <Navigate to="/inbox" replace />;
+  }
+
   if (!isGlobal) {
     if (!activeSpace || !validSpaces.includes(activeSpace)) {
       if (defaultSpacePath && location.pathname !== defaultSpacePath) {
@@ -228,7 +234,7 @@ export function AppShell() {
 
       <PushNotificationInit />
       <NotificationToastHost />
-      <UpgradeHost />
+      {NOTES_AND_BILLING_ENABLED && <UpgradeHost />}
       <AddTaskDialog />
       <TourOverlay open={tourOpen} onClose={() => setTourOpen(false)} />
       <div className="flex flex-1 flex-col overflow-hidden">

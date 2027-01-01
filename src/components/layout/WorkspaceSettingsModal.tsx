@@ -23,6 +23,7 @@ import { useBilling } from "@/features/billing/BillingProvider";
 import { parsePlanLimitError } from "@/features/billing/guarded";
 import { openUpgrade } from "@/features/billing/upgrade";
 import { PLAN_LABELS, PLAN_BADGE_CLASSES } from "@/features/billing/plans";
+import { NOTES_AND_BILLING_ENABLED } from "@/lib/featureAvailability";
 import { MEMBER_TYPE_LABELS } from "@/lib/constants";
 import type { Invitation, MemberType, NotificationPreferences, WorkspaceRole } from "@/types";
 import { AppIcon } from "@/components/AppIcon";
@@ -678,7 +679,7 @@ export function WorkspaceSettingsModal({ workspaceId, onClose }: WorkspaceSettin
                     <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                       {ws ? TYPE_LABELS[ws.type] ?? ws.type : "..."}
                     </span>
-                    {effectivePlan && (
+                    {NOTES_AND_BILLING_ENABLED && effectivePlan && (
                       <span
                         className={cn(
                           "rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider",
