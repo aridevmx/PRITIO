@@ -29,7 +29,7 @@ const brand = resolveBranding(metaEnv);
 
 export const APP_NAME = brand.name;
 
-export const APP_VERSION = "0.1.12";
+export const APP_VERSION = "0.1.13";
 
 export const APP_TAGLINE = brand.tagline;
 
