@@ -3,7 +3,7 @@ import { corsHeaders, handleCors } from "../_shared/cors.ts";
 import { supabaseAdmin } from "../_shared/supabase-client.ts";
 import { sendEmail } from "../_shared/email.ts";
 import { buildInviteEmailHtml, buildRoleLabel } from "./template.ts";
-import { APP_NAME } from "../_shared/app-info.ts";
+import { APP_NAME, APP_URL } from "../_shared/app-info.ts";
 import { getCaller } from "../_shared/auth.ts";
 
 interface InvitePayload {
@@ -28,8 +28,6 @@ interface ProfileRecord {
   id: string;
   full_name: string;
 }
-
-const APP_URL = Deno.env.get("APP_URL") ?? "https://pritio.app";
 
 Deno.serve(async (req: Request) => {
   const cors = handleCors(req);
