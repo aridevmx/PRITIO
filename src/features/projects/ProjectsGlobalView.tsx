@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useToast } from "@/components/Toast";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useBilling } from "@/features/billing/BillingProvider";
+import { NOTES_AND_BILLING_ENABLED } from "@/lib/featureAvailability";
 import { parsePlanLimitError } from "@/features/billing/guarded";
 import { openUpgrade } from "@/features/billing/upgrade";
 import { useWorkspace } from "@/features/workspaces/WorkspaceProvider";
@@ -310,12 +311,12 @@ export function ProjectsGlobalView({ workspaceIds }: ProjectsGlobalViewProps) {
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                  <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-muted px-2 py-0.5 text-[11px] font-medium text-ink-soft">
+                  {NOTES_AND_BILLING_ENABLED && <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-muted px-2 py-0.5 text-[11px] font-medium text-ink-soft">
                     <svg className="h-3 w-3" viewBox="0 0 16 16" fill="none">
                       <path d="M13.5 9.5c0 .8-.7 1.5-1.5 1.5H4l-2.5 2V3c0-.8.7-1.5 1.5-1.5h9c.8 0 1.5.7 1.5 1.5v6.5z" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                     {docsCount} {docsCount === 1 ? "nota" : "notas"}
-                  </span>
+                  </span>}
                   <span
                     className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-muted px-2 py-0.5 text-[11px] font-medium"
                     style={{ color: p.color }}

@@ -21,6 +21,7 @@ import {
   dismissWorkspaceGuide,
 } from "@/features/spaces/WorkspaceGuide";
 import { WorkspaceSettingsModal } from "@/components/layout/WorkspaceSettingsModal";
+import { NOTES_AND_BILLING_ENABLED } from "@/lib/featureAvailability";
 
 const VIEW_LABELS: Record<ViewKey, string> = {
   cuadrantes: "Cuadrantes",
@@ -63,6 +64,7 @@ export function SpaceView({ space, view, onViewChange, calendarDate }: SpaceView
 
   const baseTabs: ViewKey[] = ["cuadrantes", "plan", "kanban", "calendario", "docs", "indicadores"];
   const availableTabs = baseTabs
+    .filter((v) => NOTES_AND_BILLING_ENABLED || v !== "docs")
     .filter((v) => !hiddenViews.includes(v))
     .filter((v) => v !== "plan" || hasFeature("plan_view"))
     .filter((v) => v !== "kanban" || hasFeature("board_view"));
