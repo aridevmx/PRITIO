@@ -96,7 +96,7 @@ export default function App() {
               <Route path="/reset-password" element={<ResetPasswordScreen />} />
               <Route path="/download" element={<DownloadScreen />} />
               <Route element={<Root />}>
-                <Route index element={<AppShell />} />
+                <Route index element={null} />
                 <Route path="inbox" element={<AppShell />} />
                 <Route path="mi-dia" element={<AppShell />} />
                 <Route path="cuadrantes" element={<AppShell />} />

@@ -31,6 +31,7 @@ interface TaskGroup {
 
 export function InboxListView({ kindFilter = "all" }: { kindFilter?: TaskKind | "all" }) {
   const { currentWorkspace, workspaces } = useWorkspace();
+  const workspaceId = currentWorkspace?.id;
   const timeFormat = useTimeFormat();
 
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -69,12 +70,12 @@ export function InboxListView({ kindFilter = "all" }: { kindFilter?: TaskKind | 
   }, [workspaces, currentWorkspace]);
 
   const load = useCallback(async () => {
-    const wsIds = workspaces.map((w) => w.id);
-    if (wsIds.length === 0) {
+    if (!workspaceId) {
       setTasks([]);
       setLoading(false);
       return;
     }
+    const wsIds = [workspaceId];
     setLoading(true);
     try {
       const { data: taskRows } = await supabase
@@ -118,7 +119,7 @@ export function InboxListView({ kindFilter = "all" }: { kindFilter?: TaskKind | 
     } finally {
       setLoading(false);
     }
-  }, [workspaces]);
+  }, [workspaceId]);
 
   useEffect(() => {
     void load();
@@ -128,7 +129,7 @@ export function InboxListView({ kindFilter = "all" }: { kindFilter?: TaskKind | 
   useEffect(() => {
     const onTasksChanged = (event: Event) => {
       const detail = (event as CustomEvent<{ task: Task; workspaceId: string }>).detail;
-      if (!detail?.task) return;
+      if (!detail?.task || detail.task.workspaceId !== workspaceId) return;
       setTasks((prev) => {
         const idx = prev.findIndex((t) => t.id === detail.task.id);
         if (idx >= 0) {
@@ -148,7 +149,7 @@ export function InboxListView({ kindFilter = "all" }: { kindFilter?: TaskKind | 
       window.removeEventListener("pritio:app-refresh", onRefresh);
       window.removeEventListener("pritio:synced", onRefresh);
     };
-  }, [load]);
+  }, [load, workspaceId]);
 
   const applyUpdate = useCallback((updated: Task) => {
     setTasks((prev) =>
