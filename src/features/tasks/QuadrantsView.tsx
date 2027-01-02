@@ -621,6 +621,7 @@ export function QuadrantsView({ workspaceIds, refreshKey, variant = "grid" }: Qu
       new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate(),
     ).padStart(2, "0")}`;
     return tasksSource.filter((t) => {
+      if (t.inboxed) return false;
       if (q && !t.title.toLowerCase().includes(q)) return false;
       if (projectFilter && t.projectId !== projectFilter) return false;
       if (assigneeFilter && !t.assigneeIds.includes(assigneeFilter)) return false;

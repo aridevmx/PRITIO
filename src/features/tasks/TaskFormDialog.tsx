@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useRef, useMemo, lazy, Suspense, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { cn, localDateStr, isNotesEmpty, stripHtml, todayStr } from "@/lib/utils";
+import { cn, localDateStr, isNotesEmpty, stripHtml } from "@/lib/utils";
 import { Field } from "@/components/Field";
 import { SegmentedControl, type SegmentedOption } from "@/components/SegmentedControl";
 import { PropertyRow } from "@/components/PropertyRow";
@@ -31,6 +31,10 @@ import {
 import { SubtaskContextMenu } from "@/features/tasks/SubtaskContextMenu";
 import { allowedKindsForWorkspace } from "@/features/tasks/kinds";
 import { useWorkspace } from "@/features/workspaces/WorkspaceProvider";
+import { listMembers } from "@/features/workspaces/api";
+import { effectivePlanForWorkspace } from "@/features/billing/plans";
+import { getLimits, hasFeature as limitsHasFeature } from "@/features/billing/limits";
+import { getMiDiaToday } from "@/features/home/miDiaSettings";
 import { useToast } from "@/components/Toast";
 import { supabase } from "@/lib/supabase";
 import { createTask as apiCreateTask, updateTask as apiUpdateTask, listSubtasks, createSubtasks, updateSubtask, deleteSubtasks, listComments, createComment, deleteComment, listTaskReminders, saveTaskReminders, type TaskComment } from "@/features/tasks/api";
@@ -275,10 +279,43 @@ export function TaskFormDialog({
   defaultStartTime,
   defaultKind = "task",
 }: TaskFormDialogProps) {
-  const { currentWorkspace, currentMember, profile, members } = useWorkspace();
-  const { canCreate, hasFeature, usage, currentLimits } = useBilling();
-  const maxSubtasks = currentLimits.subtaskLimit;
+  const workspaceContext = useWorkspace();
+  const { profile } = workspaceContext;
+  const workspaceId = task?.workspaceId ?? workspaceContext.currentWorkspace?.id;
+  const crossWorkspace = Boolean(workspaceId && workspaceId !== workspaceContext.currentWorkspace?.id);
+  const currentWorkspace = crossWorkspace
+    ? workspaceContext.workspaces.find((space) => space.id === workspaceId)
+    : workspaceContext.currentWorkspace;
+  const [memberSnapshot, setMemberSnapshot] = useState<{
+    workspaceId: string;
+    members: typeof workspaceContext.members;
+  } | null>(null);
   const { toast } = useToast();
+  useEffect(() => {
+    if (!open || !workspaceId || !crossWorkspace) return;
+    let cancelled = false;
+    void listMembers(workspaceId).then((members) => {
+      if (!cancelled) setMemberSnapshot({ workspaceId, members });
+    }).catch(() => {
+      if (!cancelled) toast.error("No se pudieron cargar los miembros del espacio.");
+    });
+    return () => { cancelled = true; };
+  }, [open, workspaceId, crossWorkspace, toast]);
+  const membersReady = !crossWorkspace || memberSnapshot?.workspaceId === workspaceId;
+  const members = useMemo(
+    () => crossWorkspace ? memberSnapshot?.members ?? [] : workspaceContext.members,
+    [crossWorkspace, memberSnapshot, workspaceContext.members],
+  );
+  const myDayToday = getMiDiaToday(currentWorkspace ?? null);
+  const currentMember = crossWorkspace
+    ? members.find((member) => member.userId === profile?.id)
+    : workspaceContext.currentMember;
+  const billing = useBilling();
+  const { canCreate, usage } = billing;
+  const currentLimits = crossWorkspace && currentWorkspace
+    ? getLimits(effectivePlanForWorkspace(billing.subscriptions, workspaceId), currentWorkspace.type)
+    : billing.currentLimits;
+  const maxSubtasks = currentLimits.subtaskLimit;
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -342,7 +379,7 @@ export function TaskFormDialog({
   const [projects, setProjects] = useState<{ id: string; name: string; color: string }[]>([]);
 
   useEffect(() => {
-    if (!currentWorkspace?.id) return;
+    if (!open || !currentWorkspace?.id) return;
     supabase
       .from("assignees")
       .select("id, name, linked_user_id")
@@ -356,7 +393,7 @@ export function TaskFormDialog({
           })),
         ),
       );
-  }, [currentWorkspace?.id]);
+  }, [currentWorkspace?.id, open]);
 
   useEffect(() => {
     if (!currentWorkspace?.id) return;
@@ -365,7 +402,7 @@ export function TaskFormDialog({
       .select("id, name, color")
       .eq("workspace_id", currentWorkspace.id)
       .then(({ data }) => setProjects(data ?? []));
-  }, [currentWorkspace?.id]);
+  }, [currentWorkspace?.id, open]);
 
   const titleRef = useRef<HTMLInputElement>(null);
 
@@ -380,7 +417,7 @@ export function TaskFormDialog({
 
   const handleCreateProject = useCallback(
     async (name: string) => {
-      if (!currentWorkspace?.id || !canCreate("projects")) return;
+      if (!currentWorkspace?.id || (!crossWorkspace && !canCreate("projects"))) return;
       const color = PRESET_COLORS[name.length % PRESET_COLORS.length];
       try {
         const created = await createProject(currentWorkspace.id, name, color);
@@ -396,7 +433,7 @@ export function TaskFormDialog({
         toast.error("Error al crear proyecto");
       }
     },
-    [currentWorkspace?.id, canCreate, toast],
+    [currentWorkspace?.id, crossWorkspace, canCreate, toast],
   );
 
   const applyKind = (k: TaskKind) => {
@@ -409,7 +446,7 @@ export function TaskFormDialog({
     const next = !myDayOn;
     setMyDayOn(next);
     try {
-      const updated = await apiUpdateTask(task.id, { myDayDate: next ? todayStr() : null });
+      const updated = await apiUpdateTask(task.id, { myDayDate: next ? myDayToday : null });
       window.dispatchEvent(
         new CustomEvent("pritio:tasks-changed", {
           detail: { task: updated, workspaceId: updated.workspaceId },
@@ -419,7 +456,7 @@ export function TaskFormDialog({
       setMyDayOn(!next);
       toast.error("No se pudo actualizar Mi día");
     }
-  }, [task, myDayOn, saving, toast]);
+  }, [task, myDayOn, saving, toast, myDayToday]);
 
   const workspaceType = currentWorkspace?.type;
   const kinds = allowedKindsFor(workspaceType, isEdit, task?.kind ?? "task");
@@ -457,7 +494,7 @@ export function TaskFormDialog({
   }, [currentRole, assignees, memberRoleByUserId, selfAssignee]);
 
   const defaultVisibility: TaskVisibility = workspaceType === "family" ? "assigned" : "all";
-  const showDueDate = hasFeature("due_date") || (isEdit && !!task?.dueDate);
+  const showDueDate = limitsHasFeature(currentLimits, "due_date") || (isEdit && !!task?.dueDate);
   const kindOptions = kinds.map(
     (k): SegmentedOption<TaskKind> => ({
       value: k,
@@ -523,7 +560,7 @@ export function TaskFormDialog({
         setLocation(task.location ?? "");
         setRequiresApproval(task.requiresApproval);
         setIsCompleted(task.completed);
-        setMyDayOn(task.myDayDate === todayStr());
+        setMyDayOn(task.myDayDate === myDayToday);
         setProjectId(task.projectId ?? "");
         setSelectedAssigneeIds(task.assigneeIds);
         setRecurrenceFreq(task.recurrenceFreq ?? "");
@@ -567,7 +604,7 @@ export function TaskFormDialog({
       setShowNotes(false);
       setTimeout(() => titleRef.current?.focus(), 50);
     }
-  }, [open, task, defaultQuadrant, defaultDueDate, defaultStartTime, defaultVisibility]);
+  }, [open, task, defaultQuadrant, defaultKind, defaultDueDate, defaultStartTime, defaultVisibility, myDayToday]);
 
   useEffect(() => {
     if (!open) return;
@@ -903,6 +940,10 @@ export function TaskFormDialog({
       setError("La hora de fin debe ser posterior a la de inicio");
       return;
     }
+    if (!membersReady || (crossWorkspace && !currentMember)) {
+      setError("No se pudo confirmar tu acceso al espacio.");
+      return;
+    }
     if (!currentWorkspace || !profile) {
       setError("No hay workspace o perfil disponible. Cierra sesion y vuelve a entrar.");
       return;
@@ -988,7 +1029,7 @@ export function TaskFormDialog({
           description: isNotesEmpty(description) ? null : description.trim(),
           quadrant,
           kind,
-          inboxed: false,
+          inboxed: task.inboxed && quadrant === task.quadrant && kind === "task" && !isCompleted,
           startDate: effectiveStartDate,
           endDate: effectiveEndDate,
           visibility: effectiveVisibility,
@@ -1128,7 +1169,7 @@ export function TaskFormDialog({
   }, [
     title, description, quadrant, kind, dueDate, startDate, startTime, endDate, endTime, allDay,
     visibility, location, meetingLink, requiresApproval, projectId,
-    selfAssignee, isRestrictedMember, workspaceType, allowedAssigneeIds,
+    selfAssignee, isRestrictedMember, workspaceType, allowedAssigneeIds, membersReady, crossWorkspace, currentMember,
     selectedAssigneeIds, pendingDocIds,
     recurrenceFreq, recurrenceInterval, recurrenceEndDate, recurrenceEndMode, recurrenceCount,
     currentWorkspace, profile, members, isEdit, task,

@@ -3,17 +3,20 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
 import { TASK_COLUMNS, mapTask, type SubtaskCounts } from "@/lib/mappers";
 import { useWorkspace } from "@/features/workspaces/WorkspaceProvider";
+import { moveTaskToDay } from "@/features/tasks/dates";
 import { QUADRANTS, QUADRANT_ORDER } from "@/features/tasks/quadrants";
 import { fetchSubtaskCounts } from "@/features/tasks/useTasks";
 import { updateTask as apiUpdateTask, deleteTask as apiDeleteTask } from "@/features/tasks/api";
 import { TaskCard } from "@/features/tasks/TaskCard";
+import { InboxTaskActions } from "@/features/inbox/InboxTaskActions";
 import { TaskFormDialog } from "@/features/tasks/TaskFormDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useToast } from "@/components/Toast";
 import { BottomQuickAdd } from "@/features/inbox/BottomQuickAdd";
 import { InboxListView } from "@/features/inbox/InboxListView";
 import { emitAppEvent } from "@/lib/appEvents";
-import { cn } from "@/lib/utils";
+import { cn, todayStr } from "@/lib/utils";
+import { getMiDiaToday } from "@/features/home/miDiaSettings";
 import { PRESET_COLORS } from "@/features/projects/presetColors";
 import { listProjectsByWorkspaces } from "@/features/projects/api";
 import { AppIcon } from "@/components/AppIcon";
@@ -26,7 +29,7 @@ import { KanbanBoard } from "@/features/inbox/KanbanBoard";
 import { PlanBoard } from "@/features/inbox/PlanBoard";
 import type { SmartFilter } from "@/features/inbox/FilterBar";
 import { useInboxViewPrefs } from "@/lib/viewPrefs";
-import type { Task, Quadrant, Project } from "@/types";
+import type { Task, Quadrant, Project, TaskKind } from "@/types";
 
 type GroupMode = "workspace" | "cuadrante" | "proyecto" | "lista";
 
@@ -43,12 +46,14 @@ interface TaskGroup {
 
 export function InboxView() {
   const { currentWorkspace, workspaces } = useWorkspace();
+  const workspaceId = currentWorkspace?.id;
   const { toast } = useToast();
   const { hiddenViews: inboxHiddenViews } = useInboxViewPrefs();
   const location = useLocation();
   const navigate = useNavigate();
   const autoFocus = Boolean((location.state as { quickfocus?: boolean } | null)?.quickfocus);
 
+  const [kindFilter, setKindFilter] = useState<TaskKind | "all">("all");
   const [tasks, setTasks] = useState<Task[]>([]);
   const [quadrantFilter, setQuadrantFilter] = useState<Quadrant | null>(null);
   const [smartFilter, setSmartFilter] = useState<SmartFilter>("all");
@@ -113,12 +118,12 @@ export function InboxView() {
   }, [workspaces, currentWorkspace]);
 
   const load = useCallback(async () => {
-    const wsIds = workspaces.map((w) => w.id);
-    if (wsIds.length === 0) {
+    if (!workspaceId) {
       setTasks([]);
       setLoading(false);
       return;
     }
+    const wsIds = [workspaceId];
     setLoading(true);
     try {
       const { data: taskRows } = await supabase
@@ -162,14 +167,14 @@ export function InboxView() {
     } finally {
       setLoading(false);
     }
-  }, [workspaces]);
+  }, [workspaceId]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   useEffect(() => {
-    if (autoFocus) emitAppEvent("pritio:create-task");
+    if (autoFocus) emitAppEvent("pritio:create-task", { fromInbox: true });
   }, [autoFocus]);
 
   useEffect(() => {
@@ -199,7 +204,7 @@ export function InboxView() {
   useEffect(() => {
     const onTasksChanged = (event: Event) => {
       const detail = (event as CustomEvent<{ task: Task; workspaceId: string }>).detail;
-      if (!detail?.task) return;
+      if (!detail?.task || detail.task.workspaceId !== workspaceId) return;
       setTasks((prev) => {
         const idx = prev.findIndex((t) => t.id === detail.task.id);
         if (idx >= 0) {
@@ -219,7 +224,7 @@ export function InboxView() {
       window.removeEventListener("pritio:app-refresh", onRefresh);
       window.removeEventListener("pritio:synced", onRefresh);
     };
-  }, [load]);
+  }, [load, workspaceId]);
 
   const applyUpdate = useCallback((updated: Task) => {
     setTasks((prev) =>
@@ -269,7 +274,7 @@ export function InboxView() {
 
   const handleQuickAdd = useCallback(
     (title: string) => {
-      emitAppEvent("pritio:create-task", { title });
+      emitAppEvent("pritio:create-task", { title, fromInbox: true });
     },
     [],
   );
@@ -298,13 +303,10 @@ export function InboxView() {
     async (taskId: string, newDate: string) => {
       const task = tasks.find((t) => t.id === taskId);
       if (!task) return;
-      // Actualización optimista: la tarjeta se mueve al soltar, sin esperar a la red.
-      applyUpdate({ ...task, dueDate: newDate });
       try {
-        const updated = await apiUpdateTask(taskId, { dueDate: newDate });
+        const updated = await apiUpdateTask(taskId, moveTaskToDay(task, newDate));
         applyUpdate(updated);
       } catch (error) {
-        applyUpdate(task);
         console.error("No se pudo mover la tarea de día", error);
         toast.error("No se pudo mover la tarea. Revisa tu conexión.");
       }
@@ -317,11 +319,11 @@ export function InboxView() {
   const handleTaskMove = useCallback(
     async (taskId: string, newQuadrant: Quadrant) => {
       const task = tasks.find((t) => t.id === taskId);
-      if (!task || task.quadrant === newQuadrant) return;
+      if (!task || (task.quadrant === newQuadrant && !task.inboxed)) return;
       // Actualización optimista: la tarjeta cambia de columna al soltar.
-      applyUpdate({ ...task, quadrant: newQuadrant });
+      applyUpdate({ ...task, quadrant: newQuadrant, inboxed: false });
       try {
-        const updated = await apiUpdateTask(taskId, { quadrant: newQuadrant });
+        const updated = await apiUpdateTask(taskId, { quadrant: newQuadrant, inboxed: false });
         applyUpdate(updated);
       } catch (error) {
         applyUpdate(task);
@@ -344,28 +346,28 @@ export function InboxView() {
   }, [workspaces, currentWorkspace]);
 
   const filteredVisible = useMemo(() => {
-    let result = visibleTasks;
+    let result = kindFilter === "all" ? visibleTasks : visibleTasks.filter((task) => task.kind === kindFilter);
     if (quadrantFilter) {
-      result = result.filter((t) => t.quadrant === quadrantFilter);
+      result = result.filter((t) => !t.inboxed && t.quadrant === quadrantFilter);
     }
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
       result = result.filter((t) => t.title.toLowerCase().includes(q));
     }
     // Apply smart filters
-    const today = new Date().toISOString().split("T")[0];
+    const today = todayStr();
     switch (smartFilter) {
       case "overdue":
-        result = result.filter((t) => t.dueDate && new Date(t.dueDate + "T00:00:00") < new Date());
+        result = result.filter((t) => t.dueDate && t.dueDate < today);
         break;
       case "today":
         result = result.filter((t) => t.dueDate === today || t.startDate === today);
         break;
       case "noQuadrant":
-        result = result.filter((t) => !t.quadrant || t.quadrant === "later");
+        result = result.filter((t) => t.inboxed);
         break;
       case "myDay":
-        result = result.filter((t) => t.myDayDate !== null);
+        result = result.filter((t) => t.kind === "task" && t.myDayDate === getMiDiaToday(workspaces.find((space) => space.id === t.workspaceId) ?? null));
         break;
     }
     // Apply saved filter conditions
@@ -373,7 +375,7 @@ export function InboxView() {
       result = applyFilterConditions(result, activeFilter.conditions);
     }
     return result;
-  }, [visibleTasks, quadrantFilter, searchQuery, smartFilter, activeFilter]);
+  }, [visibleTasks, quadrantFilter, searchQuery, smartFilter, activeFilter, kindFilter, workspaces]);
 
   const groupsByWorkspace = useMemo<TaskGroup[]>(() => {
     const groups = new Map<string, TaskGroup>();
@@ -398,10 +400,11 @@ export function InboxView() {
   }, [filteredVisible, workspaces, workspaceNameMap, workspaceColorMap]);
 
   const groupsByQuadrant = useMemo<TaskGroup[]>(() => {
-    return QUADRANT_ORDER.flatMap((key) => {
+    const unclassified = filteredVisible.filter((task) => task.inboxed);
+    const quadrants = QUADRANT_ORDER.flatMap((key) => {
       const meta = QUADRANTS[key];
       if (!meta) return [];
-      const matched = filteredVisible.filter((t) => t.quadrant === key);
+      const matched = filteredVisible.filter((t) => !t.inboxed && t.quadrant === key);
       if (matched.length === 0) return [];
       return [
         {
@@ -413,6 +416,9 @@ export function InboxView() {
         },
       ];
     });
+    return unclassified.length
+      ? [{ key: "inbox", label: "Por clasificar", count: unclassified.length, tasks: unclassified }, ...quadrants]
+      : quadrants;
   }, [filteredVisible]);
 
   const groupsByProject = useMemo<TaskGroup[]>(() => {
@@ -468,6 +474,7 @@ export function InboxView() {
         creatorName={profileNameMap[task.createdBy]}
         workspaceName={workspaceNameMap[task.workspaceId]}
       />
+      <InboxTaskActions task={task} onSaved={applyUpdate} />
     </div>
   );
 
@@ -501,12 +508,33 @@ export function InboxView() {
   };
 
   const header = (
-    <div className="mb-5 px-4 pt-4">
-      <p className="text-xs font-bold uppercase tracking-wider text-pritio-blue">Todas tus tareas</p>
-      <h1 className="text-2xl font-extrabold text-ink">Inbox</h1>
-      <p className="text-sm text-ink-muted">
-        Vacía lo que traes en la cabeza, y luego organízalo: cuadrante, fecha o proyecto. Agrupa por workspace, cuadrante, proyecto o como lista.
-      </p>
+    <div className="mb-4 px-4 pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-extrabold text-ink">Inbox</h1>
+        <button
+          type="button"
+          onClick={() => emitAppEvent("pritio:create-task", { fromInbox: true })}
+          className="rounded-lg bg-ink px-3 py-2 text-sm font-semibold text-white hover:bg-ink/90"
+        >
+          Nuevo registro
+        </button>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Tipo de registro">
+        {([["all", "Todos"], ["task", "Tareas"], ["meeting", "Juntas"], ["event", "Eventos"]] as const).map(([kind, label]) => (
+          <button
+            key={kind}
+            type="button"
+            aria-pressed={kindFilter === kind}
+            onClick={() => setKindFilter(kind)}
+            className={cn(
+              "rounded-lg px-3 py-1.5 text-sm font-medium",
+              kindFilter === kind ? "bg-pritio-blue/15 text-ink" : "text-ink-soft hover:bg-surface-muted",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 
@@ -581,7 +609,7 @@ export function InboxView() {
       <div className="flex-1 flex flex-col overflow-hidden">
         {header}
         {viewModeTabs}
-        <InboxListView />
+        <InboxListView kindFilter={kindFilter} />
       </div>
     );
   }
@@ -765,7 +793,7 @@ export function InboxView() {
             <h2 className="text-lg font-bold text-ink">Tablero Kanban</h2>
             <p className="text-sm text-ink-muted">Arrastra tareas entre columnas</p>
           </div>
-          <KanbanBoard tasks={filteredVisible} onTaskMove={handleTaskMove} onTaskEdit={handleOpenEdit} />
+          <KanbanBoard tasks={filteredVisible.filter((task) => !task.inboxed)} onTaskMove={handleTaskMove} onTaskEdit={handleOpenEdit} />
         </div>
       )}
 

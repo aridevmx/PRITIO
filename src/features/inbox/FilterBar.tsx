@@ -34,7 +34,7 @@ export function FilterBar({
     { key: "all", label: "Todas" },
     { key: "overdue", label: "Vencidas" },
     { key: "today", label: "Hoy" },
-    { key: "noQuadrant", label: "Sin cuadrante" },
+    { key: "noQuadrant", label: "Por clasificar" },
     { key: "myDay", label: "Mi día" },
   ];
 

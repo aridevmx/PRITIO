@@ -15,6 +15,7 @@ import {
   listWorkspaceBlockedDays,
   type WorkspaceBlockedDay,
 } from "@/features/calendar/blockedDaysApi";
+import { localDateStr } from "@/lib/utils";
 import type { Task } from "@/types";
 import { getMiDiaToday, getMiDiaStartOfDay } from "@/features/home/miDiaSettings";
 
@@ -33,11 +34,22 @@ export function MiDiaView() {
   const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
   const [quickAdd, setQuickAdd] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(true);
+  const [now, setNow] = useState(() => new Date());
 
-  const today = getMiDiaToday(currentWorkspace);
-  const startOfDay = getMiDiaStartOfDay(currentWorkspace);
+  const today = getMiDiaToday(currentWorkspace, now);
+  const suggestionsDate = localDateStr(getMiDiaStartOfDay(currentWorkspace, now));
   const resetTime = currentWorkspace?.myDayResetTime ?? "00:00";
   const blockedEnabled = currentWorkspace?.type === "team" && blockedDaysEnabled("trabajo", members.length);
+
+  useEffect(() => {
+    const tick = () => setNow(new Date());
+    const timer = window.setInterval(tick, 15_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -73,7 +85,7 @@ export function MiDiaView() {
         if (
           t.dueDate === today ||
           t.startDate === today ||
-          (t.startAt && t.startAt.slice(0, 10) === today) ||
+          (t.startAt && localDateStr(new Date(t.startAt)) === today) ||
           (t.startDate && t.endDate && t.startDate <= today && t.endDate >= today)
         ) {
           meetings.push(t);
@@ -106,20 +118,19 @@ export function MiDiaView() {
   // fecha de hoy o que ya estaban agendadas para otro día).
   const suggestions = useMemo(() => {
     const onMyDayIds = new Set(myDayTasks.map((t) => t.id));
-    const startOfDayStr = startOfDay.toISOString().split("T")[0];
     const cands = tasks.filter(
       (t) =>
         t.kind === "task" &&
         !t.completed &&
         !onMyDayIds.has(t.id) &&
         (isOverdue(t) ||
-          t.startDate === startOfDayStr ||
-          t.dueDate === startOfDayStr ||
-          (t.startDate && t.endDate && t.startDate <= startOfDayStr && t.endDate >= startOfDayStr) ||
+          t.startDate === suggestionsDate ||
+          t.dueDate === suggestionsDate ||
+          (t.startDate && t.endDate && t.startDate <= suggestionsDate && t.endDate >= suggestionsDate) ||
           (t.myDayDate !== null && t.myDayDate !== today)),
     );
     return cands.slice(0, 8);
-  }, [tasks, myDayTasks, today, startOfDay]);
+  }, [tasks, myDayTasks, today, suggestionsDate]);
 
   const handleAddToMyDay = useCallback(
     async (task: Task) => {

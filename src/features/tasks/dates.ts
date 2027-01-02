@@ -1,4 +1,5 @@
-import type { Task } from "@/types";
+import { localDateStr } from "@/lib/utils";
+import type { Task, UpdateTaskPayload } from "@/types";
 
 /** Parse a date-only string (YYYY-MM-DD) as local midnight. Never UTC. */
 export function parseDateOnly(value: string): Date {
@@ -149,4 +150,23 @@ export function formatDateShort(dateStr: string): string {
   if (diffDays < 7) return `Hace ${diffDays} días`;
 
   return d.toLocaleDateString("es-MX", { day: "2-digit", month: "long" });
+}
+
+/** Move the scheduled range and preserve the local times shown in the agenda. */
+export function moveTaskToDay(task: Task, day: string): UpdateTaskPayload {
+  const anchor = task.dueDate ?? task.startDate ?? (task.startAt ? localDateStr(new Date(task.startAt)) : null);
+  if (!anchor) return { dueDate: day };
+  const calendarDay = (value: string) => Date.parse(value + "T00:00:00Z");
+  const days = (calendarDay(day) - calendarDay(anchor)) / 86_400_000;
+  const shift = (date: Date) => {
+    date.setDate(date.getDate() + days);
+    return date;
+  };
+  return {
+    dueDate: task.dueDate ? day : undefined,
+    startDate: task.startDate ? localDateStr(shift(parseDateOnly(task.startDate))) : undefined,
+    endDate: task.endDate ? localDateStr(shift(parseDateOnly(task.endDate))) : undefined,
+    startAt: task.startAt ? shift(new Date(task.startAt)).toISOString() : undefined,
+    endAt: task.endAt ? shift(new Date(task.endAt)).toISOString() : undefined,
+  };
 }

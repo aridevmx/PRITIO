@@ -197,7 +197,7 @@ export function AppShell() {
     if (isGlobal && globalView) {
       switch (globalView) {
         case "inbox":
-          return <InboxView />;
+          return <InboxView key={currentWorkspace?.id} />;
         case "mi-dia":
           return <MiDiaView />;
         case "cuadrantes":
