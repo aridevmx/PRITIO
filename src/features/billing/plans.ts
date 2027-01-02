@@ -99,11 +99,15 @@ export function isPaidPlan(plan: WorkspacePlan): boolean {
   return plan === "pro";
 }
 
-const ACTIVE_STATUSES = new Set<Subscription["status"]>(["active", "trialing", "past_due"]);
-
 /** True when a subscription is still granting Pro entitlements. */
 export function isActiveSubscription(subscription: Subscription): boolean {
-  return ACTIVE_STATUSES.has(subscription.status);
+  if (subscription.status === "trialing") {
+    // The 14-day trial is granted locally (no Stripe subscription yet), so the
+    // status alone would keep granting Pro forever. Honor its end date.
+    if (!subscription.trialEndsAt) return true;
+    return new Date(subscription.trialEndsAt).getTime() > Date.now();
+  }
+  return subscription.status === "active" || subscription.status === "past_due";
 }
 
 /** Effective plan for a specific workspace from its subscriptions. */

@@ -73,12 +73,13 @@ Deno.serve(async (req: Request) => {
       return json({ ok: false, reason: "no_active_subscription" });
     }
 
-    const { data: workspace } = await supabaseAdmin
+    const { data: workspace, error: workspaceError } = await supabaseAdmin
       .from("workspaces")
       .select("type")
       .eq("id", workspaceId)
       .single();
-    const isPersonal = workspace?.type === "personal";
+    if (workspaceError) throw workspaceError;
+    const isPersonal = workspace.type === "personal";
 
     const { count, error: countError } = await supabaseAdmin
       .from("workspace_members")
@@ -89,27 +90,26 @@ Deno.serve(async (req: Request) => {
     // Personal workspaces have no paid seats; family/team bill per member.
     const quantity = isPersonal ? 1 : Math.max(1, count ?? 1);
 
-    if (Number(subscription.quantity) !== quantity) {
-      const stripeSubscription = await stripe.subscriptions.update(
-        String(subscription.stripe_subscription_id),
-        {
-          quantity,
-          proration_behavior: "create_prorations",
-        },
-      );
+    const stripeSubscription = await stripe.subscriptions.retrieve(subscription.stripe_subscription_id);
+    const [item] = stripeSubscription.items.data;
+    if (!item || stripeSubscription.items.data.length !== 1 || stripeSubscription.items.has_more) {
+      throw new Error("Se esperaba un solo concepto de suscripción por espacio.");
+    }
 
-      await supabaseAdmin.rpc("upsert_subscription", {
-        p_user_id: subscription.user_id,
-        p_workspace_id: workspaceId,
-        p_plan: "pro",
-        p_period_end: subscription.current_period_end
-          ? new Date(stripeSubscription.current_period_end * 1000).toISOString()
-          : null,
-        p_status: subscription.status,
-        p_quantity: quantity,
-        p_trial_ends_at: subscription.trial_ends_at,
-        p_stripe_subscription_id: subscription.stripe_subscription_id,
+    if (item.quantity !== quantity) {
+      await stripe.subscriptionItems.update(item.id, {
+        quantity,
+        proration_behavior: "create_prorations",
       });
+    }
+
+    if (Number(subscription.quantity) !== quantity) {
+      const { error: updateError } = await supabaseAdmin
+        .from("subscriptions")
+        .update({ quantity })
+        .eq("id", subscription.id)
+        .eq("stripe_subscription_id", subscription.stripe_subscription_id);
+      if (updateError) throw updateError;
     }
 
     return json({ ok: true, workspace_id: workspaceId, quantity });
