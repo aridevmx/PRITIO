@@ -7,6 +7,7 @@ import { AuthScreen } from "@/features/auth/AuthScreen";
 import { ResetPasswordScreen } from "@/features/auth/ResetPasswordScreen";
 import { WorkspaceProvider, useWorkspace } from "@/features/workspaces/WorkspaceProvider";
 import { BillingProvider } from "@/features/billing/BillingProvider";
+import { LimitAlertHost } from "@/features/billing/LimitAlertHost";
 import { AppShell } from "@/components/layout/AppShell";
 import { LogoLoader } from "@/components/LogoLoader";
 import { OfflineBanner } from "@/components/OfflineBanner";
@@ -40,8 +41,6 @@ function AuthenticatedApp() {
   return <Outlet />;
 }
 
-const LAST_ROUTE_KEY = "pritio:lastRoute";
-
 function RootRedirect() {
   const { user, loading: authLoading } = useAuth();
   const { loading: wsLoading } = useWorkspace();
@@ -52,14 +51,9 @@ function RootRedirect() {
     if (authLoading || wsLoading || !user) return;
     if (location.pathname !== "/") return;
     try {
-      const last = localStorage.getItem(LAST_ROUTE_KEY);
-      if (last && last.startsWith("/") && last !== "/" && last !== "/auth" && last !== "/auth/callback") {
-        navigate(last, { replace: true });
-      } else {
-        navigate("/mi-dia", { replace: true });
-      }
+      navigate("/inbox", { replace: true });
     } catch {
-      navigate("/mi-dia", { replace: true });
+      navigate("/inbox", { replace: true });
     }
   }, [authLoading, wsLoading, user, navigate, location.pathname]);
 
@@ -91,6 +85,7 @@ function Root() {
         <RootRedirect />
         <AuthenticatedApp />
         <OfflineBanner />
+        <LimitAlertHost />
       </BillingProvider>
     </WorkspaceProvider>
   );

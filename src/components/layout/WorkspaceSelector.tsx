@@ -2,6 +2,7 @@ import { useRef, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { useWorkspace } from "@/features/workspaces/WorkspaceProvider";
+import { useBilling } from "@/features/billing/BillingProvider";
 import { AppIcon } from "@/components/AppIcon";
 import { CaretDown, Check, Plus } from "@phosphor-icons/react";
 import type { WorkspaceType } from "@/types";
@@ -44,6 +45,7 @@ export function WorkspaceSelector({
   onOpenChange,
 }: WorkspaceSelectorProps) {
   const { switchWorkspace, createWorkspace } = useWorkspace();
+  const { canCreateWorkspace } = useBilling();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [menuPosition, setMenuPosition] = useState<{ top: number; left: number; width: number } | null>(null);
 
@@ -61,6 +63,7 @@ export function WorkspaceSelector({
   };
 
   const handleCreateWorkspace = async (type: WorkspaceType, withTrial?: boolean) => {
+    if (!canCreateWorkspace(type)) return;
     const name = type === "family" ? "Familia" : "Equipo";
     try {
       const ws = await createWorkspace(name, type);

@@ -848,10 +848,11 @@ export function DocsView({ workspaceId }: DocsViewProps) {
   // ─── Render ───────────────────────────────────────────────
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden p-4 lg:p-8">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-surface">
       {/* Barra superior */}
-      <div className="mb-4 flex items-center gap-3">
-        <div className="relative min-w-0 max-w-xs flex-1">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 md:px-6">
+        <h1 className="mr-2 text-lg font-bold tracking-tight text-ink">Documentos</h1>
+        <div className="relative order-last w-full min-w-0 sm:order-none sm:w-auto sm:max-w-xs sm:flex-1">
           <svg
             className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
             viewBox="0 0 16 16"
@@ -865,12 +866,15 @@ export function DocsView({ workspaceId }: DocsViewProps) {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar documentos…"
-            className="w-full rounded-xl border border-line bg-surface px-9 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-pritio-blue focus:outline-none focus:ring-2 focus:ring-pritio-blue/20"
+            aria-label="Buscar documentos"
+            className="w-full rounded-xl border border-line bg-surface px-9 py-2 text-sm text-ink placeholder:text-ink-soft focus:border-pritio-blue focus:outline-none focus:ring-2 focus:ring-pritio-blue/20"
           />
         </div>
         <button
           type="button"
           onClick={() => void handleCreateFolder(null)}
+          aria-label="Nueva carpeta"
+          title="Nueva carpeta"
           disabled={isLoading}
           className="flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink transition-colors hover:border-line-strong hover:bg-surface-subtle disabled:opacity-50"
         >
@@ -882,7 +886,7 @@ export function DocsView({ workspaceId }: DocsViewProps) {
             />
             <path d="M8 6v4M6 8h4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
           </svg>
-          Carpeta
+          <span className="hidden sm:inline">Carpeta</span>
         </button>
         <button
           type="button"
@@ -902,18 +906,18 @@ export function DocsView({ workspaceId }: DocsViewProps) {
           <p className="text-sm text-ink-muted">Cargando documentos…</p>
         </div>
       ) : (
-        <div className="grid min-h-0 flex-1 gap-6 md:grid-cols-[17rem_minmax(0,1fr)]">
+        <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[17rem_minmax(0,1fr)]">
           {/* Árbol / lista */}
           <div
             className={cn(
-              "min-h-0 overflow-y-auto pr-1",
+              "min-h-0 overflow-y-auto bg-surface-subtle p-3 md:border-r md:border-line",
               selectedId ? "hidden md:block" : "block",
             )}
           >
             {!searchActive ? (
               <>
-                <p className="px-2 pb-1 pt-0.5 text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-                  Documentos
+                <p className="px-2 pb-1 pt-0.5 text-xs font-semibold text-ink-soft">
+                  Explorar
                 </p>
                 {tags.length > 0 && (
                   <div className="flex flex-wrap gap-1 px-1 pb-2">
@@ -1020,14 +1024,14 @@ export function DocsView({ workspaceId }: DocsViewProps) {
           {/* Editor a área completa (estilo Notion) */}
           <div className={cn("flex min-h-0 flex-col", selectedId ? "flex" : "hidden md:flex")}>
             {selectedDoc ? (
-              <div className="flex min-h-0 flex-1 flex-col px-1 pb-4 md:px-6">
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 {/* Breadcrumb */}
-                <div className="flex shrink-0 items-center gap-1.5 pb-2">
+                <div className="flex min-w-0 shrink-0 items-center gap-1.5 border-b border-line px-4 py-2 md:px-6">
                   <button
                     type="button"
                     onClick={() => void flushSave().then(() => setSelectedId(null))}
                     className="-ml-1 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-muted hover:bg-surface-muted md:hidden"
-                    aria-label="Volver al árbol"
+                    aria-label="Volver a documentos"
                   >
                     <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none">
                       <path d="M10 4L6 8l4 4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -1069,7 +1073,7 @@ export function DocsView({ workspaceId }: DocsViewProps) {
                         )}
                       </div>
                     )}
-                    <span className="pr-1 text-[11px] font-medium text-ink-muted">
+                    <span className="pr-1 text-[11px] font-medium text-ink-soft">
                       {saveState === "saving" ? "Guardando…" : saveState === "saved" ? "Guardado" : formatUpdated(selectedDoc.updatedAt)}
                     </span>
                     <button
@@ -1150,6 +1154,7 @@ export function DocsView({ workspaceId }: DocsViewProps) {
                   </div>
                 </div>
 
+                <div className="mx-auto flex min-h-0 w-full max-w-[64rem] flex-1 flex-col px-4 pt-8 sm:px-8 lg:px-12">
                 {/* Título grande inline */}
                 <input
                   key={`title-${selectedDoc.id}`}
@@ -1164,7 +1169,7 @@ export function DocsView({ workspaceId }: DocsViewProps) {
                   }}
                   placeholder="Sin título"
                   aria-label="Título del documento"
-                  className="min-w-0 shrink-0 bg-transparent pb-1 text-3xl font-extrabold tracking-tight text-ink placeholder:text-line-strong focus:outline-none"
+                  className="min-w-0 shrink-0 bg-transparent pb-1 text-3xl font-bold tracking-[-0.035em] text-ink placeholder:text-ink-soft sm:text-[2.65rem] sm:leading-tight focus:outline-none"
                 />
 
                 {/* Etiquetas y proyectos */}
@@ -1219,7 +1224,7 @@ export function DocsView({ workspaceId }: DocsViewProps) {
                           }}
                           placeholder="Nueva etiqueta… (Enter)"
                           aria-label="Nueva etiqueta"
-                          className="mb-1.5 w-full rounded-lg border border-line bg-surface-subtle px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-muted focus:border-pritio-blue focus:outline-none"
+                          className="mb-1.5 w-full rounded-lg border border-line bg-surface-subtle px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-soft focus:border-pritio-blue focus:outline-none"
                         />
                         {tags.length === 0 ? (
                           <p className="px-2 py-2 text-center text-xs text-ink-muted">
@@ -1425,7 +1430,7 @@ export function DocsView({ workspaceId }: DocsViewProps) {
                         placeholder="Empieza a escribir…"
                         unstyled
                         className="min-h-0 shrink-0"
-                        contentClassName="min-h-[12rem] px-0 py-3"
+                        contentClassName="min-h-[35vh] max-w-[46rem] px-0 py-5"
                       />
                     </Suspense>
                   </div>
@@ -1458,9 +1463,10 @@ export function DocsView({ workspaceId }: DocsViewProps) {
                   )}
                 </div>
 
+                </div>
               </div>
             ) : (
-              <div className="flex flex-1 items-center justify-center rounded-2xl border border-dashed border-line-strong/50">
+              <div className="flex flex-1 items-center justify-center">
                 <p className="max-w-[18rem] text-center text-sm leading-relaxed text-ink-muted">
                   Selecciona una nota del árbol o crea una nueva para empezar a escribir.
                 </p>

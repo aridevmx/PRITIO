@@ -152,9 +152,11 @@ export async function createCheckout(
  * Open the Stripe Customer Portal (payment methods, invoices, cancel/upgrade).
  * Only available once a Stripe customer exists for the user.
  */
-export async function openBillingPortal(): Promise<{ url: string }> {
+export async function openBillingPortal(
+  workspaceId?: string,
+): Promise<{ url: string }> {
   const { data, error } = await supabase.functions.invoke("stripe-portal", {
-    body: { returnUrl: window.location.origin },
+    body: { workspaceId, returnUrl: window.location.origin },
   });
   if (error) {
     throw await edgeFunctionError(error, "No se pudo abrir el portal");

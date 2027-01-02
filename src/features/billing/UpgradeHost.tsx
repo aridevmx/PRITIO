@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { onPlanLimit, type BillingUpgradeEvent } from "@/features/billing/upgrade";
+import { onPlanLimit, onViewPlans, type BillingUpgradeEvent } from "@/features/billing/upgrade";
 import { UpgradePrompt } from "@/features/billing/UpgradePrompt";
 import { SubscriptionsModal } from "@/features/billing/SubscriptionsModal";
 
@@ -12,18 +12,24 @@ import { SubscriptionsModal } from "@/features/billing/SubscriptionsModal";
 export function UpgradeHost() {
   const [pending, setPending] = useState<BillingUpgradeEvent | null>(null);
   const [showPlans, setShowPlans] = useState(false);
+  const [workspaceId, setWorkspaceId] = useState<string>();
 
   useEffect(() => onPlanLimit((event) => setPending(event)), []);
+  useEffect(() => onViewPlans(() => {
+    setWorkspaceId(undefined);
+    setShowPlans(true);
+  }), []);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("checkout") === "success") {
-      setShowPlans(true);
-      const url = new URL(window.location.href);
-      url.searchParams.delete("checkout");
-      url.searchParams.delete("plan");
-      window.history.replaceState({}, "", url.toString());
-    }
+    const url = new URL(window.location.href);
+    const result = url.searchParams.get("checkout");
+    if (result !== "success" && result !== "cancelled") return;
+    setWorkspaceId(url.searchParams.get("workspace") ?? undefined);
+    setShowPlans(true);
+    url.searchParams.delete("checkout");
+    url.searchParams.delete("workspace");
+    url.searchParams.delete("plan");
+    window.history.replaceState(window.history.state, "", url.toString());
   }, []);
 
   return (
@@ -33,12 +39,13 @@ export function UpgradeHost() {
           resource={pending.resource}
           onClose={() => setPending(null)}
           onViewPlans={() => {
+            setWorkspaceId(pending.workspaceId);
             setPending(null);
             setShowPlans(true);
           }}
         />
       )}
-      {showPlans && <SubscriptionsModal onClose={() => setShowPlans(false)} />}
+      {showPlans && <SubscriptionsModal initialWorkspaceId={workspaceId} onClose={() => setShowPlans(false)} />}
     </>
   );
 }

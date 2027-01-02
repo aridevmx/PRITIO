@@ -27,6 +27,7 @@ import type {
 
 interface SubscriptionsModalProps {
   onClose: () => void;
+  initialWorkspaceId?: string;
 }
 
 const TIERS: BillingTier[] = ["personal", "family", "team"];
@@ -88,7 +89,7 @@ interface WorkspaceInfo {
   role: WorkspaceRole | null;
 }
 
-export function SubscriptionsModal({ onClose }: SubscriptionsModalProps) {
+export function SubscriptionsModal({ onClose, initialWorkspaceId }: SubscriptionsModalProps) {
   const { toast } = useToast();
   const {
     currentWorkspace,
@@ -99,7 +100,8 @@ export function SubscriptionsModal({ onClose }: SubscriptionsModalProps) {
   } = useWorkspace();
   const { subscriptions, trialEndsAt, refresh } = useBilling();
   const [view, setView] = useState<"plans" | "subscriptions">("plans");
-  const [tier, setTier] = useState<BillingTier>("personal");
+  const initialWorkspace = workspaces.find((space) => space.id === initialWorkspaceId);
+  const [tier, setTier] = useState<BillingTier>(initialWorkspace?.type ?? "personal");
   const [period, setPeriod] = useState<BillingPeriod>("yearly");
   const [currency, setCurrency] = useState<BillingCurrency>("mxn");
   const [checkingOut, setCheckingOut] = useState<string | null>(null);
@@ -183,7 +185,7 @@ export function SubscriptionsModal({ onClose }: SubscriptionsModalProps) {
       const code = (err as { code?: string }).code;
       if (code === "already_subscribed") {
         toast.error("Este workspace ya tiene una suscripción activa.");
-        void handleManage();
+        void handleManage(ws.id);
       } else {
         toast.error(err instanceof Error ? err.message : "No se pudo iniciar el checkout");
       }
@@ -192,10 +194,10 @@ export function SubscriptionsModal({ onClose }: SubscriptionsModalProps) {
     }
   }
 
-  async function handleManage() {
+  async function handleManage(workspaceId?: string) {
     setOpeningPortal(true);
     try {
-      const result = await openBillingPortal();
+      const result = await openBillingPortal(workspaceId);
       if (result.url) window.location.assign(result.url);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "No se pudo abrir el portal de pago");
@@ -244,7 +246,13 @@ export function SubscriptionsModal({ onClose }: SubscriptionsModalProps) {
   const activePerMember = tier !== "personal";
   const activeMemberCount = Math.max(1, activeInfo?.memberCount ?? 1);
   const activeTotal = activePerMember ? activePrice * activeMemberCount : activePrice;
-  const activeCanPurchase = Boolean(activeTierWs && activeInfo?.canManage && !activeIsPro);
+  // Local trials have no Stripe subscription yet, so they convert through
+  // checkout instead of the customer portal.
+  const activeHasStripeSub = Boolean(activeSub?.stripeSubscriptionId);
+  const activeIsTrial = activeIsPro && !activeHasStripeSub;
+  const activeCanPurchase = Boolean(
+    activeTierWs && activeInfo?.canManage && (!activeIsPro || activeIsTrial),
+  );
 
   const activeStatusLabel = activeSub?.status === "trialing"
     ? "Prueba activa"
@@ -264,6 +272,9 @@ export function SubscriptionsModal({ onClose }: SubscriptionsModalProps) {
     const canManage = Boolean(info?.canManage);
     const isActive = ws.id === currentWorkspace?.id;
     const busy = checkingOut === ws.id || deletingWs === ws.id;
+    // A trialing row without a Stripe id is the local 14-day trial: it still
+    // needs to go through checkout, not the customer portal.
+    const hasStripeSubscription = Boolean(sub?.stripeSubscriptionId);
 
     return (
       <div
@@ -311,12 +322,13 @@ export function SubscriptionsModal({ onClose }: SubscriptionsModalProps) {
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-          {isPro ? (
+          {isPro && hasStripeSubscription ? (
             <button
               type="button"
-              onClick={() => void handleManage()}
-              disabled={openingPortal}
-              className="flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-surface-muted disabled:opacity-60"
+              onClick={() => void handleManage(ws.id)}
+              disabled={openingPortal || !canManage}
+              title={canManage ? undefined : "Solo el propietario o admin puede administrar la suscripción"}
+              className="flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-60"
             >
               <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none">
                 <path d="M1.5 4.5L8 1.5L14.5 4.5V7C14.5 10.5 11.7 13.3 8 14.5C4.3 13.3 1.5 10.5 1.5 7V4.5Z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
@@ -338,7 +350,9 @@ export function SubscriptionsModal({ onClose }: SubscriptionsModalProps) {
               {checkingOut === ws.id
                 ? "Preparando..."
                 : canManage
-                  ? "Activar Pro"
+                  ? isPro
+                    ? "Pasar a Pro"
+                    : "Activar Pro"
                   : "Solo el propietario activa"}
             </button>
           )}
@@ -636,13 +650,14 @@ export function SubscriptionsModal({ onClose }: SubscriptionsModalProps) {
                       </p>
                     )}
 
-                    {activeIsPro ? (
+                    {activeIsPro && activeHasStripeSub ? (
                       <>
                         <button
                           type="button"
-                          onClick={() => void handleManage()}
-                          disabled={openingPortal}
-                          className="flex w-full items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted disabled:opacity-60"
+                          onClick={() => void handleManage(activeTierWs?.id)}
+                          disabled={openingPortal || !activeInfo?.canManage}
+                          title={activeInfo?.canManage ? undefined : "Solo el propietario o admin puede administrar la suscripción"}
+                          className="flex w-full items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none">
                             <path d="M1.5 4.5L8 1.5L14.5 4.5V7C14.5 10.5 11.7 13.3 8 14.5C4.3 13.3 1.5 10.5 1.5 7V4.5Z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
@@ -673,7 +688,9 @@ export function SubscriptionsModal({ onClose }: SubscriptionsModalProps) {
                               ? "Cargando..."
                               : !activeInfo.canManage
                                 ? "Solo el propietario gestiona el plan"
-                                : `Activar Pro en «${activeTierWs.name}»`}
+                                : activeIsTrial
+                                  ? `Pasar a Pro en «${activeTierWs.name}»`
+                                  : `Activar Pro en «${activeTierWs.name}»`}
                       </button>
                     )}
 

@@ -15,7 +15,7 @@ import { DatePickerField } from "@/components/DatePickerField";
 import { usePopover } from "@/hooks/usePopover";
 import { onAppEvent } from "@/lib/appEvents";
 import { cn } from "@/lib/utils";
-import { todayStr } from "@/lib/utils";
+import { getMiDiaToday } from "@/features/home/miDiaSettings";
 import { listDocs, linkDocToTask, type Doc } from "@/features/docs/api";
 import type { CreateTaskPayload, TaskKind, Quadrant } from "@/types";
 
@@ -25,6 +25,7 @@ export interface CreateTaskDialogOptions {
   title?: string;
   /** Cuando viene de la vista "Mi día": la tarea nace ya en Mi día de hoy. */
   myDay?: boolean;
+  fromInbox?: boolean;
 }
 
 const KIND_OPTIONS: Record<TaskKind, { label: string; accent: string }> = {
@@ -34,13 +35,17 @@ const KIND_OPTIONS: Record<TaskKind, { label: string; accent: string }> = {
 };
 
 export function AddTaskDialog() {
-  const { currentWorkspace, profile } = useWorkspace();
+  const { currentWorkspace, workspaces, profile } = useWorkspace();
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<TaskKind>("task");
-  const [quadrant, setQuadrant] = useState<Quadrant>("do");
+  const [quadrant, setQuadrant] = useState<Quadrant | "inbox">("do");
+  const [fromInbox, setFromInbox] = useState(false);
+  const [workspaceId, setWorkspaceId] = useState("");
+  const workspace = workspaces.find((space) => space.id === workspaceId) ?? currentWorkspace;
   const [date, setDate] = useState("");
+  const [time, setTime] = useState("");
   const [saving, setSaving] = useState(false);
   const [myDay, setMyDay] = useState(false);
 
@@ -55,9 +60,13 @@ export function AddTaskDialog() {
     return onAppEvent<CreateTaskDialogOptions>("pritio:create-task", (options) => {
       setTitle(options?.title ?? "");
       setKind(options?.kind ?? "task");
-      setQuadrant(options?.quadrant ?? "do");
+      setFromInbox(Boolean(options?.fromInbox));
+      setWorkspaceId("");
+      setQuadrant(options?.quadrant ?? (options?.fromInbox ? "inbox" : "do"));
+      setTime("");
       setMyDay(Boolean(options?.myDay));
       setDate("");
+      setDocs([]);
       setLinkedDocIds([]);
       setDocSearch("");
       setOpen(true);
@@ -65,9 +74,9 @@ export function AddTaskDialog() {
   }, []);
 
   useEffect(() => {
-    if (!open || !currentWorkspace) return;
+    if (!open || !workspace?.id) return;
     let cancelled = false;
-    listDocs(currentWorkspace.id)
+    listDocs(workspace.id)
       .then((rows) => {
         if (!cancelled) setDocs(rows);
       })
@@ -77,7 +86,7 @@ export function AddTaskDialog() {
     return () => {
       cancelled = true;
     };
-  }, [open, currentWorkspace]);
+  }, [open, workspace?.id]);
 
   useEffect(() => {
     if (!open) return;
@@ -89,8 +98,8 @@ export function AddTaskDialog() {
   }, [open]);
 
   const allowedKinds = useMemo(
-    () => allowedKindsForWorkspace(currentWorkspace?.type),
-    [currentWorkspace?.type],
+    () => allowedKindsForWorkspace(workspace?.type),
+    [workspace?.type],
   );
   const effectiveKind: TaskKind = allowedKinds.includes(kind) ? kind : "task";
 
@@ -115,19 +124,33 @@ export function AddTaskDialog() {
     e.preventDefault();
     const value = title.trim();
     if (!value || saving) return;
-    if (!currentWorkspace || !profile) return;
+    if (!workspace || !profile) return;
+    if (effectiveKind !== "task" && !date) {
+      toast.error("Selecciona una fecha para la agenda.");
+      return;
+    }
+    if (effectiveKind === "meeting" && !time) {
+      toast.error("Selecciona la hora de la junta.");
+      return;
+    }
 
-    setSaving(true);
+    const start = effectiveKind === "meeting" ? new Date(`${date}T${time}`) : null;
     const payload: CreateTaskPayload = {
-      workspaceId: currentWorkspace.id,
+      workspaceId: workspace.id,
       title: value,
-      quadrant,
+      quadrant: quadrant === "inbox" ? "later" : quadrant,
       kind: effectiveKind,
-      inboxed: false,
+      inboxed: quadrant === "inbox" && effectiveKind === "task",
+      visibility: workspace.type === "family" ? "assigned" : "all",
       createdBy: profile.id,
-      ...(myDay ? { myDayDate: todayStr() } : {}),
-      ...(date ? { startDate: date } : {}),
+      myDayDate: myDay && effectiveKind === "task" ? getMiDiaToday(workspace) : null,
+      startDate: date || null,
+      endDate: effectiveKind === "event" ? date : null,
+      dueDate: effectiveKind !== "task" ? date : null,
+      startAt: start?.toISOString() ?? null,
+      endAt: start ? new Date(start.getTime() + 30 * 60_000).toISOString() : null,
     };
+    setSaving(true);
     try {
       const task = await createTask(payload);
 
@@ -153,7 +176,7 @@ export function AddTaskDialog() {
     } catch (err) {
       const resource = parsePlanLimitError(err);
       if (resource) {
-        openUpgrade(resource);
+        openUpgrade(resource, workspace.id);
         return;
       }
       toast.error(err instanceof Error ? err.message : "No se pudo crear la tarea");
@@ -173,7 +196,9 @@ export function AddTaskDialog() {
     >
       <div className="pritio-modal-enter max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-b-0 border-line bg-surface p-5 shadow-elevated md:mx-4 md:max-h-[90vh] md:max-w-md md:rounded-b-2xl md:border-b md:p-6">
         <div className="flex items-center gap-3">
-          <h3 className="text-lg font-bold text-ink">Nueva tarea</h3>
+          <h3 className="text-lg font-bold text-ink">
+            {fromInbox ? "Capturar en Inbox" : effectiveKind === "meeting" ? "Nueva junta" : effectiveKind === "event" ? "Nuevo evento" : "Nueva tarea"}
+          </h3>
           <button
             type="button"
             onClick={() => setOpen(false)}
@@ -188,8 +213,8 @@ export function AddTaskDialog() {
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Describe la tarea…"
-            aria-label="Título de la tarea"
+            placeholder="Escribe un título…"
+            aria-label="Título"
             autoComplete="off"
             autoFocus
             spellCheck={false}
@@ -197,9 +222,34 @@ export function AddTaskDialog() {
             className="w-full rounded-xl border border-line bg-surface px-4 py-3 text-base font-medium text-ink shadow-soft outline-none transition placeholder:text-ink-muted focus:border-pritio-blue focus:ring-2 focus:ring-pritio-blue/25"
           />
 
+          {fromInbox && (
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold text-ink-soft">Espacio</span>
+              <select
+                value={workspace?.id ?? ""}
+                onChange={(e) => {
+                  setWorkspaceId(e.target.value);
+                  setDocs([]);
+                  setLinkedDocIds([]);
+                  setDocSearch("");
+                  closeDocs();
+                }}
+                disabled={saving}
+                className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink"
+              >
+                {workspaces.map((space) => (
+                  <option key={space.id} value={space.id}>{space.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
+
           <SegmentedControl
             value={effectiveKind}
-            onChange={setKind}
+            onChange={(next) => {
+              setKind(next);
+              if (next !== "task" && quadrant === "inbox") setQuadrant("later");
+            }}
             options={kindOptions}
             size="sm"
           />
@@ -209,6 +259,19 @@ export function AddTaskDialog() {
               Cuadrante
             </p>
             <div className="grid grid-cols-2 gap-2">
+              {fromInbox && effectiveKind === "task" && (
+                <button
+                  type="button"
+                  aria-pressed={quadrant === "inbox"}
+                  onClick={() => setQuadrant("inbox")}
+                  className={cn(
+                    "col-span-2 rounded-lg border px-3 py-2 text-left text-sm font-semibold",
+                    quadrant === "inbox" ? "border-pritio-blue bg-pritio-blue/10 text-ink" : "border-line text-ink-soft",
+                  )}
+                >
+                  Por clasificar
+                </button>
+              )}
               {QUADRANT_ORDER.map((qKey) => {
                 const meta = QUADRANTS[qKey];
                 const selected = quadrant === qKey;
@@ -243,18 +306,23 @@ export function AddTaskDialog() {
             <DatePickerField
               field="fecha-agregar"
               value={date}
-              onChange={(d) => setDate(d ?? "")}
-              showTime={false}
+              onChange={(d, nextTime) => {
+                setDate(d ?? "");
+                if (nextTime !== undefined) setTime(nextTime);
+              }}
+              time={time}
+              showTime={effectiveKind === "meeting"}
               accent={dateAccent}
-              placeholder="Sin fecha"
+              placeholder={effectiveKind === "task" ? "Sin fecha" : "Elige una fecha"}
               className="min-w-0 flex-1"
             />
           </div>
 
-          {myDay && (
-            <p className="rounded-lg bg-pritio-purple/10 px-3 py-1.5 text-xs font-semibold text-pritio-purple">
-              Aparecerá en "Mi día" de hoy.
-            </p>
+          {effectiveKind === "task" && (
+            <label className="flex items-center gap-2 text-sm font-medium text-ink">
+              <input type="checkbox" checked={myDay} onChange={(e) => setMyDay(e.target.checked)} />
+              Agregar a Mi día
+            </label>
           )}
 
           <div className="flex items-center gap-2">

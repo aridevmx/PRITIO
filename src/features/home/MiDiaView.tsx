@@ -15,6 +15,7 @@ import {
   listWorkspaceBlockedDays,
   type WorkspaceBlockedDay,
 } from "@/features/calendar/blockedDaysApi";
+import { localDateStr } from "@/lib/utils";
 import type { Task } from "@/types";
 import { getMiDiaToday, getMiDiaStartOfDay } from "@/features/home/miDiaSettings";
 
@@ -73,7 +74,7 @@ export function MiDiaView() {
         if (
           t.dueDate === today ||
           t.startDate === today ||
-          (t.startAt && t.startAt.slice(0, 10) === today) ||
+          (t.startAt && localDateStr(new Date(t.startAt)) === today) ||
           (t.startDate && t.endDate && t.startDate <= today && t.endDate >= today)
         ) {
           meetings.push(t);

@@ -1,5 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import type Stripe from "stripe";
+import Stripe from "stripe";
 import { PERMISSIVE_CORS_HEADERS, handleCors } from "../_shared/cors.ts";
 import { supabaseAdmin } from "../_shared/supabase-client.ts";
 import { getStripe, mapStripeStatus } from "../_shared/stripe.ts";
@@ -22,6 +22,20 @@ async function syncProSubscription(
   trialEndsAt?: number | null,
   stripeSubscriptionId?: string | null,
 ) {
+  // A late `deleted` event from a subscription the workspace already replaced
+  // must not cancel the new one.
+  if (status === "canceled" && stripeSubscriptionId) {
+    const { data: current, error: lookupError } = await supabaseAdmin
+      .from("subscriptions")
+      .select("stripe_subscription_id")
+      .eq("workspace_id", workspaceId)
+      .eq("plan", "pro")
+      .maybeSingle();
+    if (lookupError) throw lookupError;
+    const stored = current?.stripe_subscription_id as string | null | undefined;
+    if (stored && stored !== stripeSubscriptionId) return;
+  }
+
   const { error } = await supabaseAdmin.rpc("upsert_subscription", {
     p_user_id: userId,
     p_workspace_id: workspaceId,
@@ -37,8 +51,35 @@ async function syncProSubscription(
 
 /** Subscription quantity: stripe_subscription.quantity or the first item's. */
 function subscriptionQuantity(subscription: Stripe.Subscription): number {
-  const q = subscription.quantity ?? subscription.items.data[0]?.quantity ?? 1;
+  const q = subscription.items.data[0]?.quantity ?? 1;
   return Math.max(1, Number(q));
+}
+
+/** `current_period_end` moved to subscription items in newer API versions. */
+function subscriptionPeriodEnd(subscription: Stripe.Subscription): number | null {
+  const legacy = (subscription as unknown as { current_period_end?: number })
+    .current_period_end;
+  const item = subscription.items.data[0] as (Stripe.SubscriptionItem & { current_period_end?: number }) | undefined;
+  return legacy ?? item?.current_period_end ?? null;
+}
+
+/** `invoice.subscription` moved to `invoice.parent` in newer API versions. */
+function invoiceSubscriptionId(invoice: Stripe.Invoice): string | null {
+  const legacy = (invoice as unknown as {
+    subscription?: string | { id: string };
+  }).subscription;
+  if (typeof legacy === "string") return legacy;
+  if (legacy && typeof legacy === "object") return legacy.id;
+
+  const parent = (invoice as unknown as {
+    parent?: {
+      subscription_details?: { subscription?: string | { id: string } };
+    };
+  }).parent;
+  const nested = parent?.subscription_details?.subscription;
+  if (typeof nested === "string") return nested;
+  if (nested && typeof nested === "object") return nested.id;
+  return null;
 }
 
 Deno.serve(async (req: Request) => {
@@ -65,76 +106,50 @@ Deno.serve(async (req: Request) => {
   let event: Stripe.Event;
   try {
     const payload = await req.text();
-    event = await stripe.webhooks.constructEventAsync(payload, signature, WEBHOOK_SECRET);
+    event = await stripe.webhooks.constructEventAsync(payload, signature, WEBHOOK_SECRET, undefined, Stripe.createSubtleCryptoProvider());
   } catch (err) {
     console.error("stripe-webhook signature error:", err);
     return json({ error: "Firma inválida" }, 400);
   }
 
   try {
+    let subscription: Stripe.Subscription | null = null;
     switch (event.type) {
       case "checkout.session.completed": {
-        // Trial is granted per-workspace via the `start_pro_trial` RPC (migration
-        // 0025), so a Pro purchase does not consume any account-level trial here.
+        const session = event.data.object as Stripe.Checkout.Session;
+        if (typeof session.subscription === "string") {
+          subscription = await stripe.subscriptions.retrieve(session.subscription);
+        }
         break;
       }
-
       case "customer.subscription.created":
       case "customer.subscription.updated": {
-        const subscription = event.data.object as Stripe.Subscription;
-        const meta = subscription.metadata ?? {};
-        const workspaceId = meta.workspace_id;
-        if (!workspaceId || !meta.user_id) {
-          console.warn("stripe-webhook: subscription sin workspace_id en metadata", subscription.id);
-          break;
-        }
-        const status = mapStripeStatus(subscription.status);
+        const eventSubscription = event.data.object as Stripe.Subscription;
+        subscription = await stripe.subscriptions.retrieve(eventSubscription.id);
+        break;
+      }
+      case "customer.subscription.deleted":
+        subscription = event.data.object as Stripe.Subscription;
+        break;
+      case "invoice.payment_failed": {
+        const subscriptionId = invoiceSubscriptionId(event.data.object as Stripe.Invoice);
+        if (subscriptionId) subscription = await stripe.subscriptions.retrieve(subscriptionId);
+        break;
+      }
+    }
+
+    if (subscription && subscription.status !== "incomplete" && subscription.status !== "incomplete_expired") {
+      const { user_id: userId, workspace_id: workspaceId } = subscription.metadata;
+      if (userId && workspaceId) {
         await syncProSubscription(
-          meta.user_id,
+          userId,
           workspaceId,
-          status,
-          subscription.current_period_end,
+          mapStripeStatus(subscription.status),
+          subscriptionPeriodEnd(subscription),
           subscriptionQuantity(subscription),
           subscription.trial_end,
           subscription.id,
         );
-        break;
-      }
-
-      case "customer.subscription.deleted": {
-        const subscription = event.data.object as Stripe.Subscription;
-        const meta = subscription.metadata ?? {};
-        if (!meta.workspace_id || !meta.user_id) {
-          break;
-        }
-        await syncProSubscription(
-          meta.user_id,
-          meta.workspace_id,
-          "canceled",
-          subscription.current_period_end,
-          subscriptionQuantity(subscription),
-          null,
-          subscription.id,
-        );
-        break;
-      }
-
-      case "invoice.payment_failed": {
-        const invoice = event.data.object as Stripe.Invoice;
-        if (!invoice.subscription) break;
-        const sub = await stripe.subscriptions.retrieve(String(invoice.subscription));
-        const meta = sub.metadata ?? {};
-        if (!meta.workspace_id || !meta.user_id) break;
-        await syncProSubscription(
-          meta.user_id,
-          meta.workspace_id,
-          "past_due",
-          sub.current_period_end,
-          subscriptionQuantity(sub),
-          sub.trial_end,
-          sub.id,
-        );
-        break;
       }
     }
 

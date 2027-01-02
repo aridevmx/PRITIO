@@ -149,28 +149,67 @@ Deno.serve(async (req: Request) => {
       return json({ error: "Solo el propietario puede administrar el plan." }, 403);
     }
 
-    // Block double subscriptions on the same workspace.
-    const { data: existing } = await supabaseAdmin
+    // Block double subscriptions on the same workspace, but verify against
+    // Stripe: the local row can be stale (e.g. a missed webhook) and a
+    // canceled subscription must be allowed to subscribe again. A `trialing`
+    // row without a Stripe id is the local 14-day trial, not a paid sub.
+    const SEAT_STATUSES = ["active", "trialing", "past_due"];
+    const { data: existing, error: subscriptionError } = await supabaseAdmin
       .from("subscriptions")
-      .select("id")
+      .select("id, status, stripe_subscription_id, trial_ends_at")
       .eq("workspace_id", workspaceId)
       .eq("plan", "pro")
-      .in("status", ["active", "trialing", "past_due"])
       .maybeSingle();
-    if (existing) {
-      return json({
-        error: "Este workspace ya tiene una suscripción activa.",
-        code: "already_subscribed",
-      }, 400);
+
+    if (subscriptionError) throw subscriptionError;
+
+    let trialPeriodDays: number | undefined;
+
+    if (existing && SEAT_STATUSES.includes(existing.status as string)) {
+      const stripeSubscriptionId = existing.stripe_subscription_id as string | null;
+
+      if (stripeSubscriptionId) {
+        let stillActive = false;
+        try {
+          const sub = await stripe.subscriptions.retrieve(stripeSubscriptionId);
+          stillActive = SEAT_STATUSES.includes(sub.status);
+        } catch (err) {
+          // A deleted subscription must not keep blocking a new checkout.
+          if ((err as { code?: string }).code !== "resource_missing") throw err;
+        }
+        if (stillActive) {
+          return json({
+            error: "Este workspace ya tiene una suscripción activa.",
+            code: "already_subscribed",
+          }, 400);
+        }
+      } else if (existing.status !== "trialing") {
+        // `active`/`past_due` without a Stripe id = manual grant; don't double charge.
+        return json({
+          error: "Este workspace ya tiene una suscripción activa.",
+          code: "already_subscribed",
+        }, 400);
+      }
+
+      // Local trial: carry the remaining days into the Stripe subscription so
+      // activating Pro does not charge while the trial is still running.
+      if (existing.status === "trialing" && existing.trial_ends_at) {
+        const remainingMs = new Date(existing.trial_ends_at as string).getTime() -
+          Date.now();
+        if (remainingMs > 0) {
+          trialPeriodDays = Math.ceil(remainingMs / 86_400_000);
+        }
+      }
     }
 
     // Quantity = paid seats. Personal has no members; family/team bill per member.
     let quantity = 1;
     if (tier !== "personal") {
-      const { count } = await supabaseAdmin
+      const { count, error: countError } = await supabaseAdmin
         .from("workspace_members")
         .select("id", { count: "exact", head: true })
         .eq("workspace_id", workspaceId);
+      if (countError) throw countError;
       quantity = Math.max(1, count ?? 1);
     }
 
@@ -180,15 +219,22 @@ Deno.serve(async (req: Request) => {
     }
 
     const price = await stripe.prices.retrieve(priceId);
+    const interval = billingPeriod === "monthly" ? "month" : "year";
+    if (!price.active || price.currency !== currency || price.recurring?.interval !== interval || price.recurring.interval_count !== 1) {
+      console.error("stripe-checkout: invalid configured price", { tier, currency, billingPeriod });
+      return json({ error: "El precio seleccionado no está disponible." }, 503);
+    }
 
     const email = user.email ?? "";
     const customerId = await getOrCreateStripeCustomer(user.id, email);
 
-    const successUrl = resolveRedirectUrl(body.successUrl, "/?checkout=success");
-    const cancelUrl = resolveRedirectUrl(body.cancelUrl, "/?checkout=cancelled");
+    const workspaceParam = encodeURIComponent(workspaceId);
+    const successUrl = resolveRedirectUrl(body.successUrl, "/inbox?checkout=success&workspace=" + workspaceParam);
+    const cancelUrl = resolveRedirectUrl(body.cancelUrl, "/inbox?checkout=cancelled&workspace=" + workspaceParam);
 
     const subscriptionData: Stripe.Checkout.SessionCreateParams.SubscriptionData = {
       metadata: { user_id: user.id, workspace_id: workspaceId, tier },
+      ...(trialPeriodDays ? { trial_period_days: trialPeriodDays } : {}),
     };
 
     const sessionParams: Stripe.Checkout.SessionCreateParams = {
@@ -215,6 +261,6 @@ Deno.serve(async (req: Request) => {
     return json({ url: session.url ?? null });
   } catch (err) {
     console.error("stripe-checkout error:", err);
-    return json({ error: err instanceof Error ? err.message : "Error creando el checkout" }, 500);
+    return json({ error: "No se pudo iniciar el pago. Intenta de nuevo." }, 500);
   }
 });

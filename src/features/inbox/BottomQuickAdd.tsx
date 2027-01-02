@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { emitAppEvent } from "@/lib/appEvents";
 import type { CreateTaskDialogOptions } from "@/features/tasks/AddTaskDialog";
 
@@ -14,17 +14,6 @@ interface BottomQuickAddProps {
  */
 export function BottomQuickAdd({ onQuickAdd }: BottomQuickAddProps) {
   const [text, setText] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    const onTasksChanged = () => {
-      setText("");
-      inputRef.current?.focus();
-    };
-    window.addEventListener("pritio:tasks-changed", onTasksChanged);
-    return () => window.removeEventListener("pritio:tasks-changed", onTasksChanged);
-  }, []);
-
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const title = text.trim();
@@ -33,7 +22,7 @@ export function BottomQuickAdd({ onQuickAdd }: BottomQuickAddProps) {
     if (onQuickAdd) {
       onQuickAdd(title);
     } else {
-      emitAppEvent<CreateTaskDialogOptions>("pritio:create-task", { title });
+      emitAppEvent<CreateTaskDialogOptions>("pritio:create-task", { title, fromInbox: true });
     }
   };
 
@@ -53,7 +42,6 @@ export function BottomQuickAdd({ onQuickAdd }: BottomQuickAddProps) {
             <path d="M10 4V16M4 10H16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
           </svg>
           <input
-            ref={inputRef}
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="Captura algo o Cmd+K…"

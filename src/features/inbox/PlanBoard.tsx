@@ -12,14 +12,13 @@ import {
 } from "@dnd-kit/core";
 import { AppIcon } from "@/components/AppIcon";
 import { DotsSixVertical } from "@phosphor-icons/react";
+import { localDateStr } from "@/lib/utils";
 import type { Task } from "@/types";
 
 const DAY_NAMES = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 
-function getDayIndex(dateStr: string): number {
-  const d = new Date(dateStr + "T00:00:00");
-  const day = d.getDay();
-  return day === 0 ? 6 : day - 1;
+function scheduleDay(task: Task): string | null {
+  return task.dueDate ?? task.startDate ?? (task.startAt ? localDateStr(new Date(task.startAt)) : null);
 }
 
 function getDateForDay(dayIndex: number): string {
@@ -102,7 +101,7 @@ export function PlanBoard({ tasks, onTaskMove }: PlanBoardProps) {
     const task = tasks.find((t) => t.id === taskId);
     if (!task) return;
 
-    const currentDue = task.dueDate || task.startDate;
+    const currentDue = scheduleDay(task);
     if (currentDue !== newDate) {
       onTaskMove(taskId, newDate);
     }
@@ -111,11 +110,8 @@ export function PlanBoard({ tasks, onTaskMove }: PlanBoardProps) {
   const activeTask = activeId ? tasks.find((t) => t.id === activeId) : null;
 
   const tasksByDay = DAY_NAMES.map((_, idx) => {
-    return tasks.filter((t) => {
-      const due = t.dueDate || t.startDate;
-      if (!due) return false;
-      return getDayIndex(due) === idx;
-    });
+    const day = getDateForDay(idx);
+    return tasks.filter((task) => scheduleDay(task) === day);
   });
 
   return (

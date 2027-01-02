@@ -1,21 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useLocation } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
 import { TASK_COLUMNS, mapTask, type SubtaskCounts } from "@/lib/mappers";
 import { useWorkspace } from "@/features/workspaces/WorkspaceProvider";
 import { QUADRANTS, QUADRANT_ORDER } from "@/features/tasks/quadrants";
 import { fetchSubtaskCounts } from "@/features/tasks/useTasks";
 import { updateTask as apiUpdateTask, deleteTask as apiDeleteTask } from "@/features/tasks/api";
+import { InboxTaskActions } from "@/features/inbox/InboxTaskActions";
 import { TaskFormDialog } from "@/features/tasks/TaskFormDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { BottomQuickAdd } from "@/features/inbox/BottomQuickAdd";
 import { emitAppEvent } from "@/lib/appEvents";
 import { cn } from "@/lib/utils";
+import { formatTime, useTimeFormat } from "@/lib/timeFormat";
 import { PRESET_COLORS } from "@/features/projects/presetColors";
 import { listProjectsByWorkspaces } from "@/features/projects/api";
 import { AppIcon } from "@/components/AppIcon";
 import { CaretRight, Check, Star, Tag, Calendar, Clock, MagnifyingGlass } from "@phosphor-icons/react";
-import type { Task, Quadrant, Project } from "@/types";
+import type { Task, Quadrant, Project, TaskKind } from "@/types";
 
 type GroupMode = "workspace" | "cuadrante" | "proyecto" | "lista";
 
@@ -28,10 +29,9 @@ interface TaskGroup {
   tasks: Task[];
 }
 
-export function InboxListView() {
+export function InboxListView({ kindFilter = "all" }: { kindFilter?: TaskKind | "all" }) {
   const { currentWorkspace, workspaces } = useWorkspace();
-  const location = useLocation();
-  const autoFocus = Boolean((location.state as { quickfocus?: boolean } | null)?.quickfocus);
+  const timeFormat = useTimeFormat();
 
   const [tasks, setTasks] = useState<Task[]>([]);
   const [quadrantFilter, setQuadrantFilter] = useState<Quadrant | null>(null);
@@ -124,9 +124,6 @@ export function InboxListView() {
     void load();
   }, [load]);
 
-  useEffect(() => {
-    if (autoFocus) emitAppEvent("pritio:create-task");
-  }, [autoFocus]);
 
   useEffect(() => {
     const onTasksChanged = (event: Event) => {
@@ -219,9 +216,9 @@ export function InboxListView() {
 
   const filteredVisible = useMemo(
     () => {
-      let result = visibleTasks;
+      let result = kindFilter === "all" ? visibleTasks : visibleTasks.filter((task) => task.kind === kindFilter);
       if (quadrantFilter) {
-        result = result.filter((t) => t.quadrant === quadrantFilter);
+        result = result.filter((t) => !t.inboxed && t.quadrant === quadrantFilter);
       }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
@@ -229,7 +226,7 @@ export function InboxListView() {
       }
       return result;
     },
-    [visibleTasks, quadrantFilter, searchQuery],
+    [visibleTasks, quadrantFilter, searchQuery, kindFilter],
   );
 
   const groupsByWorkspace = useMemo<TaskGroup[]>(() => {
@@ -255,10 +252,11 @@ export function InboxListView() {
   }, [filteredVisible, workspaces, workspaceNameMap, workspaceColorMap]);
 
   const groupsByQuadrant = useMemo<TaskGroup[]>(() => {
-    return QUADRANT_ORDER.flatMap((key) => {
+    const unclassified = filteredVisible.filter((task) => task.inboxed);
+    const quadrants = QUADRANT_ORDER.flatMap((key) => {
       const meta = QUADRANTS[key];
       if (!meta) return [];
-      const matched = filteredVisible.filter((t) => t.quadrant === key);
+      const matched = filteredVisible.filter((t) => !t.inboxed && t.quadrant === key);
       if (matched.length === 0) return [];
       return [
         {
@@ -270,6 +268,9 @@ export function InboxListView() {
         },
       ];
     });
+    return unclassified.length
+      ? [{ key: "inbox", label: "Por clasificar", count: unclassified.length, tasks: unclassified }, ...quadrants]
+      : quadrants;
   }, [filteredVisible]);
 
   const groupsByProject = useMemo<TaskGroup[]>(() => {
@@ -365,7 +366,8 @@ export function InboxListView() {
                   {workspaceNameMap[task.workspaceId]}
                 </span>
               )}
-              {quadrantMeta && (
+              {task.kind !== "task" && <span>{task.kind === "meeting" ? "Junta" : "Evento"}</span>}
+              {quadrantMeta && !task.inboxed && (
                 <span className={cn("px-2 py-0.5 rounded-full text-xs font-medium", quadrantMeta.classes.accentBg, quadrantMeta.classes.accentText)}>
                   {quadrantMeta.title}
                 </span>
@@ -385,7 +387,7 @@ export function InboxListView() {
               {task.startAt && (
                 <span className="flex items-center gap-1 px-2 py-0.5 rounded bg-surface-muted">
                   <AppIcon glyph={Clock} size="xs" />
-                  {task.startAt.slice(11, 16)}
+                  {formatTime(new Date(task.startAt), timeFormat)}
                 </span>
               )}
             </div>
@@ -401,6 +403,7 @@ export function InboxListView() {
             </button>
           </div>
         </div>
+        <InboxTaskActions task={task} onSaved={applyUpdate} />
       </div>
     );
   };
@@ -431,7 +434,7 @@ export function InboxListView() {
 
   const handleQuickAdd = useCallback(
     (title: string) => {
-      emitAppEvent("pritio:create-task", { title });
+      emitAppEvent("pritio:create-task", { title, fromInbox: true });
     },
     [],
   );
@@ -515,7 +518,7 @@ export function InboxListView() {
             {QUADRANT_ORDER.flatMap((key) => {
               const meta = QUADRANTS[key];
               if (!meta) return [];
-              const count = visibleTasks.filter((t) => t.quadrant === key).length;
+              const count = visibleTasks.filter((t) => !t.inboxed && t.quadrant === key).length;
               return (
                 <button
                   key={key}

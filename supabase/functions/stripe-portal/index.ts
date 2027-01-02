@@ -36,18 +36,90 @@ Deno.serve(async (req: Request) => {
     const { user } = await getAuthenticatedUser(req);
     if (!user) return json({ error: "No autorizado" }, 401, req);
 
-    const { data: profile } = await supabaseAdmin
-      .from("profiles")
-      .select("stripe_customer_id")
-      .eq("id", user.id)
-      .single();
+    const body = (await req.json().catch(() => ({}))) as {
+      workspaceId?: string;
+      returnUrl?: string;
+    };
 
-    const customerId = profile?.stripe_customer_id as string | null | undefined;
-    if (!customerId) {
-      return json({ error: "No tienes un cliente de pago todavía." }, 400, req);
+    let customerId: string | null = null;
+
+    if (body.workspaceId) {
+      // Billing is per workspace: resolve the customer from the workspace
+      // subscription instead of the caller's profile, so an admin who is not
+      // the original buyer can still manage it.
+      const { data: member } = await supabaseAdmin
+        .from("workspace_members")
+        .select("role")
+        .eq("workspace_id", body.workspaceId)
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+      if (!member) {
+        return json({ error: "No perteneces a este workspace" }, 403, req);
+      }
+      if (member.role !== "owner" && member.role !== "admin") {
+        return json({ error: "Solo el propietario puede administrar el plan." }, 403, req);
+      }
+
+      const { data: subscription } = await supabaseAdmin
+        .from("subscriptions")
+        .select("user_id, stripe_subscription_id")
+        .eq("workspace_id", body.workspaceId)
+        .eq("plan", "pro")
+        .maybeSingle();
+
+      if (!subscription) {
+        return json({
+          error: "Este workspace todavía no tiene una suscripción Pro.",
+          code: "no_subscription",
+        }, 400, req);
+      }
+
+      if (subscription.stripe_subscription_id) {
+        try {
+          const sub = await stripe.subscriptions.retrieve(
+            String(subscription.stripe_subscription_id),
+          );
+          customerId = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
+        } catch (err) {
+          if ((err as { code?: string }).code !== "resource_missing") throw err;
+        }
+      }
+
+      if (!customerId && subscription.user_id) {
+        const { data: owner } = await supabaseAdmin
+          .from("profiles")
+          .select("stripe_customer_id")
+          .eq("id", subscription.user_id)
+          .single();
+        customerId = (owner?.stripe_customer_id as string | null | undefined) ?? null;
+      }
+
+      if (!customerId) {
+        // The local trial has no Stripe customer yet; the client should use
+        // the checkout button ("Activar Pro") instead of the portal.
+        return json({
+          error: "Tu prueba Pro sigue activa. Usa «Activar Pro» para contratar el plan.",
+          code: "no_customer",
+        }, 400, req);
+      }
+    } else {
+      // Legacy callers without a workspace: fall back to the caller's customer.
+      const { data: profile } = await supabaseAdmin
+        .from("profiles")
+        .select("stripe_customer_id")
+        .eq("id", user.id)
+        .single();
+      customerId = (profile?.stripe_customer_id as string | null | undefined) ?? null;
     }
 
-    const body = (await req.json().catch(() => ({}))) as { returnUrl?: string };
+    if (!customerId) {
+      return json({
+        error: "Este workspace todavía no tiene un cliente de pago.",
+        code: "no_customer",
+      }, 400, req);
+    }
+
     const returnUrl = resolveRedirectUrl(body.returnUrl, "");
 
     const session = await stripe.billingPortal.sessions.create({

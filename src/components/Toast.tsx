@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -15,13 +16,14 @@ interface Toast {
   id: number;
   type: "success" | "error" | "info";
   message: string;
+  action?: { label: string; onPress: () => void };
 }
 
 interface ToastContextValue {
   toast: {
     success: (message: string) => void;
     error: (message: string) => void;
-    info: (message: string) => void;
+    info: (message: string, options?: { action?: Toast["action"] }) => void;
   };
 }
 
@@ -85,6 +87,20 @@ function ToastItem({
       <p className="min-w-0 flex-1 self-center text-sm font-semibold leading-snug text-ink">
         {toast.message}
       </p>
+      {toast.action && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            toast.action?.onPress();
+            onDismiss();
+          }}
+          aria-label={toast.action.label}
+          className="self-center text-xs font-semibold text-pritio-blue hover:text-pritio-blue/80 underline"
+        >
+          {toast.action.label}
+        </button>
+      )}
       <button
         type="button"
         onClick={onDismiss}
@@ -121,9 +137,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const addToast = useCallback(
-    (type: Toast["type"], message: string) => {
+    (type: Toast["type"], message: string, options?: { action?: Toast["action"] }) => {
       const id = nextId++;
-      setToasts((prev) => [...prev, { id, type, message }]);
+      setToasts((prev) => [...prev, { id, type, message, action: options?.action }]);
 
       const timeout = setTimeout(() => {
         removeToast(id);
@@ -133,13 +149,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     [removeToast],
   );
 
-  const value: ToastContextValue = {
+  const value = useMemo<ToastContextValue>(() => ({
     toast: {
       success: (msg) => addToast("success", msg),
       error: (msg) => addToast("error", msg),
       info: (msg) => addToast("info", msg),
     },
-  };
+  }), [addToast]);
 
   return (
     <ToastContext.Provider value={value}>
