@@ -9,6 +9,7 @@ import { InboxTaskActions } from "@/features/inbox/InboxTaskActions";
 import { TaskFormDialog } from "@/features/tasks/TaskFormDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { BottomQuickAdd } from "@/features/inbox/BottomQuickAdd";
+import { InboxGrouping, type InboxGroupMode } from "@/features/inbox/FilterBar";
 import { emitAppEvent } from "@/lib/appEvents";
 import { cn } from "@/lib/utils";
 import { formatTime, useTimeFormat } from "@/lib/timeFormat";
@@ -17,8 +18,6 @@ import { listProjectsByWorkspaces } from "@/features/projects/api";
 import { AppIcon } from "@/components/AppIcon";
 import { CaretRight, Check, Star, Tag, Calendar, Clock, MagnifyingGlass } from "@phosphor-icons/react";
 import type { Task, Quadrant, Project, TaskKind } from "@/types";
-
-type GroupMode = "workspace" | "cuadrante" | "proyecto" | "lista";
 
 interface TaskGroup {
   key: string;
@@ -41,7 +40,7 @@ export function InboxListView({ kindFilter = "all" }: { kindFilter?: TaskKind | 
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
-  const [groupMode, setGroupMode] = useState<GroupMode>("lista");
+  const [groupMode, setGroupMode] = useState<InboxGroupMode>("lista");
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const [projects, setProjects] = useState<Project[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -230,28 +229,6 @@ export function InboxListView({ kindFilter = "all" }: { kindFilter?: TaskKind | 
     [visibleTasks, quadrantFilter, searchQuery, kindFilter],
   );
 
-  const groupsByWorkspace = useMemo<TaskGroup[]>(() => {
-    const groups = new Map<string, TaskGroup>();
-    workspaces.forEach((w) => {
-      groups.set(w.id, { key: w.id, label: workspaceNameMap[w.id] ?? w.name, dotColor: workspaceColorMap[w.id], count: 0, tasks: [] });
-    });
-    let sinWorkspace: TaskGroup | null = null;
-    for (const t of filteredVisible) {
-      if (t.workspaceId && groups.has(t.workspaceId)) {
-        const g = groups.get(t.workspaceId)!;
-        g.count += 1;
-        g.tasks.push(t);
-      } else {
-        sinWorkspace ??= { key: "sin-workspace", label: "General", dotClass: "bg-ink-muted", count: 0, tasks: [] };
-        sinWorkspace.count += 1;
-        sinWorkspace.tasks.push(t);
-      }
-    }
-    const result = [...groups.values()].filter((g) => g.count > 0);
-    if (sinWorkspace) result.push(sinWorkspace);
-    return result;
-  }, [filteredVisible, workspaces, workspaceNameMap, workspaceColorMap]);
-
   const groupsByQuadrant = useMemo<TaskGroup[]>(() => {
     const unclassified = filteredVisible.filter((task) => task.inboxed);
     const quadrants = QUADRANT_ORDER.flatMap((key) => {
@@ -297,13 +274,11 @@ export function InboxListView({ kindFilter = "all" }: { kindFilter?: TaskKind | 
   }, [filteredVisible, projects]);
 
   const groups: TaskGroup[] =
-    groupMode === "workspace"
-      ? groupsByWorkspace
-      : groupMode === "cuadrante"
-        ? groupsByQuadrant
-        : groupMode === "proyecto"
-          ? groupsByProject
-          : [{ key: "lista", label: "Todas", count: filteredVisible.length, tasks: filteredVisible }];
+    groupMode === "cuadrante"
+      ? groupsByQuadrant
+      : groupMode === "proyecto"
+        ? groupsByProject
+        : [{ key: "lista", label: "Todas", count: filteredVisible.length, tasks: filteredVisible }];
 
   const toggleGroup = (key: string) =>
     setCollapsedGroups((prev) => {
@@ -443,59 +418,36 @@ export function InboxListView({ kindFilter = "all" }: { kindFilter?: TaskKind | 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       {/* Toolbar */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-4 border-b border-line bg-surface/50">
-        <div className="flex-1">
-          <label className="sr-only">Buscar tareas</label>
+      <div className="flex items-center gap-2 border-b border-line bg-surface/50 px-4 pb-3">
+        <div className="min-w-0 flex-1">
           <div className="relative">
             <AppIcon glyph={MagnifyingGlass} size="sm" className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
             <input
               type="search"
+              aria-label="Buscar tareas"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar en Inbox…"
-              className="w-full pl-10 pr-4 py-2 rounded-xl border border-line bg-surface-subtle text-sm text-ink outline-none placeholder:text-ink-muted focus:border-pritio-blue focus:ring-1 focus:ring-pritio-blue/20"
+              className="min-h-11 w-full rounded-xl border border-line bg-surface-subtle py-2 pl-10 pr-4 text-base text-ink outline-none placeholder:text-ink-soft focus:border-pritio-blue focus:ring-1 focus:ring-pritio-blue/20 lg:text-sm"
             />
           </div>
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setShowFilterPanel(!showFilterPanel)}
+            aria-expanded={showFilterPanel}
+            aria-label={quadrantFilter ? "Filtros activos" : "Filtros"}
+            onClick={() => setShowFilterPanel((open) => !open)}
             className={cn(
-              "flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-medium transition-colors",
-              showFilterPanel
-                ? "border-pritio-blue bg-pritio-blue/10 text-pritio-blue"
+              "flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-sm font-semibold transition-colors",
+              showFilterPanel || quadrantFilter
+                ? "border-pritio-blue bg-pritio-blue/15 text-ink"
                 : "border-line bg-surface text-ink-soft hover:bg-surface-muted hover:text-ink",
             )}
           >
             <AppIcon glyph={Tag} size="sm" />
             Filtros
           </button>
-          <div className="flex items-center gap-1 rounded-lg border border-line bg-surface p-0.5">
-            {(
-              [
-                { key: "workspace", label: "Workspace" },
-                { key: "cuadrante", label: "Cuadrante" },
-                { key: "proyecto", label: "Proyecto" },
-                { key: "lista", label: "Sin agrupar" },
-              ] as { key: GroupMode; label: string }[]
-            ).map((opt) => (
-              <button
-                key={opt.key}
-                type="button"
-                onClick={() => setGroupMode(opt.key)}
-                aria-pressed={groupMode === opt.key}
-                className={cn(
-                  "rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors",
-                  groupMode === opt.key
-                    ? "bg-ink text-white"
-                    : "text-ink-soft hover:bg-surface-muted hover:text-ink",
-                )}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
         </div>
       </div>
 
@@ -548,11 +500,12 @@ export function InboxListView({ kindFilter = "all" }: { kindFilter?: TaskKind | 
               );
             })}
           </div>
+          <InboxGrouping value={groupMode} onChange={setGroupMode} />
         </div>
       )}
 
       {/* Task List */}
-      <div className="flex-1 overflow-auto">
+      <div className="flex-1 overflow-auto pb-36 lg:pb-24">
         {loading ? (
           <div className="flex justify-center py-20">
             <div className="h-8 w-8 animate-spin rounded-full border-4 border-line border-t-pritio-blue" />
