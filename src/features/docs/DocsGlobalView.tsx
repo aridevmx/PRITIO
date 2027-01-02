@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from "react";
+import type { DocOutlineItem } from "@/components/RichTextEditor";
 import { createPortal } from "react-dom";
 import { useToast } from "@/components/Toast";
 import { useWorkspace } from "@/features/workspaces/WorkspaceProvider";
@@ -77,19 +78,24 @@ interface DocsGlobalViewProps {
 }
 
 export function DocsGlobalView({ workspaceIds }: DocsGlobalViewProps) {
-  const { profile } = useWorkspace();
+  const { profile, currentWorkspace, workspaces } = useWorkspace();
+  const defaultWorkspaceId = currentWorkspace && workspaceIds.includes(currentWorkspace.id)
+    ? currentWorkspace.id
+    : workspaceIds[0];
   const { toast } = useToast();
 
   const [docs, setDocs] = useState<Doc[]>([]);
   const [folders, setFolders] = useState<DocFolder[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [outline, setOutline] = useState<DocOutlineItem[]>([]);
+  const editorArea = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const pendingDocIdRef = useRef<string | null>(null);
 
   // Autosave del editor
-  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const saveTimer = useRef<number | null>(null);
   const activeIdRef = useRef<string | null>(null);
   const pendingRef = useRef<{ title?: string; content?: string | null }>({});
@@ -347,8 +353,11 @@ const menuRef = useRef<HTMLDivElement | null>(null);
         ),
       );
     } catch {
+      if (activeIdRef.current === id) setSaveState("error");
       toast.error("No se pudo guardar la nota");
+      return false;
     }
+    return true;
   }, [toast]);
 
   useEffect(
@@ -366,7 +375,9 @@ const menuRef = useRef<HTMLDivElement | null>(null);
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
       saveTimer.current = window.setTimeout(() => {
         saveTimer.current = null;
-        void flushSave().then(() => setSaveState("saved"));
+        void flushSave().then((saved) => {
+          if (saved && activeIdRef.current === selectedId && !saveTimer.current) setSaveState("saved");
+        });
       }, 800);
     },
     [selectedId, flushSave],
@@ -427,10 +438,11 @@ const menuRef = useRef<HTMLDivElement | null>(null);
 
   const handleCreate = useCallback(
     async (parentFolderId: string | null = null) => {
-      if (!profile) return;
+      const workspaceId = parentFolderId ? folders.find((folder) => folder.id === parentFolderId)?.workspaceId : defaultWorkspaceId;
+      if (!profile || !workspaceId) return;
       await flushSave();
       try {
-        const doc = await createDoc(workspaceIds[0], profile.id, "", parentFolderId, null);
+        const doc = await createDoc(workspaceId, profile.id, "", parentFolderId, null);
         setDocs((prev) => [doc, ...prev]);
         if (parentFolderId) {
           setExpandedIds((prev) => new Set(prev).add(parentFolderId));
@@ -440,23 +452,22 @@ const menuRef = useRef<HTMLDivElement | null>(null);
         toast.error("No se pudo crear el documento");
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- setters estables
-    [profile, workspaceIds, flushSave],
+    [profile, defaultWorkspaceId, folders, flushSave, toast],
   );
 
   const handleCreateFolder = useCallback(
     async (parentId: string | null = null) => {
-      if (!profile) return;
+      const workspaceId = parentId ? folders.find((folder) => folder.id === parentId)?.workspaceId : defaultWorkspaceId;
+      if (!profile || !workspaceId) return;
       try {
-        const folder = await createFolder(workspaceIds[0], profile.id, "Carpeta sin título", parentId);
+        const folder = await createFolder(workspaceId, profile.id, "Carpeta sin título", parentId);
         setFolders((prev) => [...prev, folder]);
         if (parentId) setExpandedIds((prev) => new Set(prev).add(parentId));
       } catch {
         toast.error("No se pudo crear la carpeta");
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- setters estables
-    [profile, workspaceIds],
+    [profile, defaultWorkspaceId, folders, toast],
   );
 
   const handleRenameFolder = useCallback(
@@ -477,6 +488,10 @@ const menuRef = useRef<HTMLDivElement | null>(null);
     async (docId: string, targetFolderId: string | null) => {
       const before = docs.find((d) => d.id === docId);
       if (!before || before.parentFolderId === targetFolderId) return;
+      if (targetFolderId && folders.find((folder) => folder.id === targetFolderId)?.workspaceId !== before.workspaceId) {
+        toast.error("La carpeta pertenece a otro espacio.");
+        return;
+      }
       setDocs((prev) =>
         prev.map((d) => (d.id === docId ? { ...d, parentFolderId: targetFolderId } : d)),
       );
@@ -490,7 +505,7 @@ const menuRef = useRef<HTMLDivElement | null>(null);
         toast.error("No se pudo mover el documento");
       }
     },
-    [docs, toast],
+    [docs, folders, toast],
   );
 
   const handleMoveFolder = useCallback(
@@ -521,6 +536,10 @@ const menuRef = useRef<HTMLDivElement | null>(null);
 
       const before = folders.find((f) => f.id === folderId);
       if (!before || before.parentId === targetFolderId) return;
+      if (targetFolderId && folders.find((folder) => folder.id === targetFolderId)?.workspaceId !== before.workspaceId) {
+        toast.error("La carpeta pertenece a otro espacio.");
+        return;
+      }
       setFolders((prev) =>
         prev.map((f) => (f.id === folderId ? { ...f, parentId: targetFolderId } : f)),
       );
@@ -600,9 +619,10 @@ const menuRef = useRef<HTMLDivElement | null>(null);
   const tree = useMemo(() => buildDocTree(folders, filteredDocs), [folders, filteredDocs]);
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden p-4 lg:p-8">
-      <div className="mb-4 flex items-center gap-3">
-        <div className="relative min-w-0 max-w-xs flex-1">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-surface">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-3 md:px-6">
+        <h1 className="mr-2 text-lg font-bold tracking-tight text-ink">Documentos</h1>
+        <div className="relative order-last w-full min-w-0 sm:order-none sm:w-auto sm:max-w-xs sm:flex-1">
           <AppIcon
             glyph={MagnifyingGlass}
             className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted"
@@ -612,17 +632,20 @@ const menuRef = useRef<HTMLDivElement | null>(null);
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar documentos…"
-            className="w-full rounded-xl border border-line bg-surface px-9 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-pritio-blue focus:outline-none focus:ring-2 focus:ring-pritio-blue/20"
+            aria-label="Buscar documentos"
+            className="w-full rounded-xl border border-line bg-surface px-9 py-2 text-sm text-ink placeholder:text-ink-soft focus:border-pritio-blue focus:outline-none focus:ring-2 focus:ring-pritio-blue/20"
           />
         </div>
         <button
           type="button"
           onClick={() => void handleCreateFolder(null)}
+          aria-label="Nueva carpeta"
+          title="Nueva carpeta"
           disabled={isLoading}
           className="flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink transition-colors hover:border-line-strong hover:bg-surface-subtle disabled:opacity-50"
         >
           <AppIcon glyph={FolderPlus} />
-          Carpeta
+          <span className="hidden sm:inline">Carpeta</span>
         </button>
         <button
           type="button"
@@ -640,10 +663,10 @@ const menuRef = useRef<HTMLDivElement | null>(null);
           <p className="text-sm text-ink-muted">Cargando documentos…</p>
         </div>
       ) : (
-        <div className="grid min-h-0 flex-1 gap-6 md:grid-cols-[17rem_minmax(0,1fr)]">
-          <div className="min-h-0 overflow-y-auto pr-1">
-            <p className="px-2 pb-1 pt-0.5 text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-              Documentos
+        <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[17rem_minmax(0,1fr)]">
+          <div className={selectedId ? "hidden min-h-0 overflow-y-auto bg-surface-subtle p-3 md:block md:border-r md:border-line" : "min-h-0 overflow-y-auto bg-surface-subtle p-3 md:border-r md:border-line"}>
+            <p className="px-2 pb-1 pt-0.5 text-xs font-semibold text-ink-soft">
+              Explorar
             </p>
             {tree.length === 0 ? (
               <div className="mt-2 rounded-xl border border-dashed border-line-strong/60 p-5 text-center">
@@ -684,27 +707,32 @@ const menuRef = useRef<HTMLDivElement | null>(null);
             )}
           </div>
 
-          <div className="flex min-h-0 flex-col">
+          <div className={selectedId ? "flex min-h-0 min-w-0 flex-col" : "hidden md:flex md:min-h-0 md:flex-col"}>
             {selectedId ? (
               <div className="flex min-h-0 flex-1 flex-col">
-                <div className="flex shrink-0 items-center gap-1.5 pb-2">
+                <div className="flex min-w-0 shrink-0 items-center gap-1.5 border-b border-line px-4 py-2 md:px-6">
                   <button
                     type="button"
                     onClick={handleBackToTree}
-                    aria-label="Volver al árbol"
+                    aria-label="Volver a documentos"
                     className="-ml-1 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-muted hover:bg-surface-muted md:hidden"
                   >
                     <AppIcon glyph={CaretLeft} />
                   </button>
+                  {selectedDoc && (
+                    <span className="min-w-0 truncate text-xs font-semibold text-ink-soft">
+                      {workspaces.find((workspace) => workspace.id === selectedDoc.workspaceId)?.name}
+                    </span>
+                  )}
                   {folderPath(folders, selectedDoc?.parentFolderId ?? null).map((f, i) => (
                     <span key={f.id} className="flex min-w-0 items-center gap-1.5">
-                      {i > 0 && <span className="text-ink-muted">/</span>}
+                      {(i > 0 || selectedDoc) && <span className="text-ink-muted">/</span>}
                       <span className="max-w-[10rem] truncate text-xs font-medium text-ink-muted">{f.name}</span>
                     </span>
                   ))}
                   <div className="ml-auto flex shrink-0 items-center gap-1">
-                    <span className="pr-1 text-[11px] font-medium text-ink-muted">
-                      {saveState === "saving" ? "Guardando…" : saveState === "saved" ? "Guardado" : selectedDoc ? formatUpdated(selectedDoc.updatedAt) : ""}
+                    <span className="pr-1 text-[11px] font-medium text-ink-soft">
+                      {saveState === "error" ? "Sin guardar" : saveState === "saving" ? "Guardando…" : saveState === "saved" ? "Guardado" : selectedDoc ? formatUpdated(selectedDoc.updatedAt) : ""}
                     </span>
                     <div className="relative shrink-0">
                       <button
@@ -796,7 +824,9 @@ const menuRef = useRef<HTMLDivElement | null>(null);
                 </div>
 
                 {selectedDoc ? (
-                  <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1 pb-6 md:px-4">
+                  <div className="flex min-h-0 flex-1">
+                  <div ref={editorArea} className="min-w-0 flex-1 overflow-y-auto px-4 pb-10 pt-8 sm:px-8 lg:px-12">
+                  <div className="mx-auto flex w-full max-w-[46rem] flex-col">
                     <input
                       key={`title-${selectedDoc.id}`}
                       type="text"
@@ -812,7 +842,7 @@ const menuRef = useRef<HTMLDivElement | null>(null);
                       aria-label="Título de la nota"
                       autoComplete="off"
                       spellCheck={false}
-                      className="min-w-0 shrink-0 bg-transparent pb-1 text-3xl font-extrabold tracking-tight text-ink placeholder:text-line-strong focus:outline-none"
+                      className="min-w-0 shrink-0 bg-transparent pb-1 text-3xl font-bold tracking-[-0.035em] text-ink placeholder:text-ink-soft sm:text-[2.65rem] sm:leading-tight focus:outline-none"
                     />
 
                     {/* Etiquetas: escribe # y separa con comas */}
@@ -849,7 +879,7 @@ const menuRef = useRef<HTMLDivElement | null>(null);
                         placeholder={selectedDocTags.length === 0 ? "# etiqueta, otra, …" : "+ etiqueta"}
                         aria-label="Agregar etiquetas"
                         autoComplete="off"
-                        className="w-36 min-w-0 rounded-full border border-dashed border-line-strong/70 bg-transparent px-2.5 py-0.5 text-[11px] font-medium text-ink outline-none placeholder:text-ink-muted focus:border-pritio-blue/50"
+                        className="w-36 min-w-0 rounded-full border border-dashed border-line-strong/70 bg-transparent px-2.5 py-0.5 text-[11px] font-medium text-ink outline-none placeholder:text-ink-soft focus:border-pritio-blue/50"
                       />
                     </div>
                     <Suspense
@@ -871,11 +901,33 @@ const menuRef = useRef<HTMLDivElement | null>(null);
                           queueSave({ content: html });
                         }}
                         placeholder="Empieza a escribir…"
+                        onOutline={setOutline}
                         unstyled
                         className="min-h-0 shrink-0"
-                        contentClassName="min-h-[12rem] px-0 py-3"
+                        contentClassName="min-h-[35vh] px-0 py-5"
                       />
                     </Suspense>
+                    </div>
+                  </div>
+                  {outline.length > 0 && (
+                    <aside className="hidden w-44 shrink-0 overflow-y-auto border-l border-line px-3 pt-8 xl:block">
+                      <nav aria-label="Índice de la nota">
+                        <p className="mb-2 text-xs font-semibold text-ink">En esta nota</p>
+                        {outline.map((heading, index) => (
+                          <button
+                            key={index}
+                            type="button"
+                            title={heading.text}
+                            onClick={() => editorArea.current?.querySelectorAll(".tiptap :is(h1, h2, h3)")[index]?.scrollIntoView({ block: "start" })}
+                            style={{ paddingInlineStart: 8 + (heading.level - 1) * 10 }}
+                            className="block w-full truncate rounded-md py-1.5 pr-2 text-left text-xs text-ink-soft hover:bg-surface-muted hover:text-ink"
+                          >
+                            {heading.text}
+                          </button>
+                        ))}
+                      </nav>
+                    </aside>
+                  )}
                   </div>
                 ) : (
                   <div className="flex min-h-0 flex-1 items-center justify-center">

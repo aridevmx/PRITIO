@@ -163,7 +163,8 @@ export function RichTextEditor({
   const dragHandleElRef = useRef<HTMLDivElement | null>(null);
   if (typeof document !== "undefined" && !dragHandleElRef.current) {
     const wrap = document.createElement("div");
-    wrap.className = "flex items-center gap-1";
+    wrap.className = "hidden items-center gap-1 md:flex";
+    wrap.style.visibility = "hidden";
     wrap.style.pointerEvents = "auto";
 
     const drag = document.createElement("div");
@@ -177,6 +178,7 @@ export function RichTextEditor({
     plus.type = "button";
     plus.setAttribute("data-plus", "true");
     plus.title = "Insertar bloque";
+    plus.setAttribute("aria-label", "Insertar bloque");
     plus.className =
       "grid h-6 w-6 place-items-center rounded-md border border-line bg-surface text-ink-muted shadow-soft transition-colors hover:text-ink hover:border-pritio-blue/50";
     createRoot(plus).render(<AppIcon glyph={Plus} size="sm" weight="bold" />);
@@ -450,7 +452,7 @@ export function RichTextEditor({
 
   useEffect(() => {
     if (!editor) return;
-    let lastKey = "";
+    let lastKey: string | undefined;
     const compute = () => {
       const items: DocOutlineItem[] = [];
       editor.state.doc.descendants((node) => {
