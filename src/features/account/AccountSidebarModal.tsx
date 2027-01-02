@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/features/auth/AuthProvider";
@@ -12,8 +12,9 @@ import { AboutTab } from "@/features/account/AboutTab";
 import { useBilling } from "@/features/billing/BillingProvider";
 import { PLAN_LABELS, PLAN_BADGE_CLASSES } from "@/features/billing/plans";
 import { AppIcon } from "@/components/AppIcon";
-import { X, CaretRight } from "@phosphor-icons/react";
+import { X, CaretRight, List } from "@phosphor-icons/react";
 import { NOTES_AND_BILLING_ENABLED } from "@/lib/featureAvailability";
+import { useIsDesktop } from "@/lib/useMediaQuery";
 
 export type TabId =
   | "identity"
@@ -48,6 +49,25 @@ export function AccountSidebarModal({ onClose, initialTab }: { onClose: () => vo
     about: null,
   });
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const isDesktop = useIsDesktop();
+  const showMobileSidebar = mobileSidebarOpen && !isDesktop;
+  const sectionsButton = useRef<HTMLButtonElement>(null);
+  const contentScroll = useRef<HTMLDivElement>(null);
+  const sidebarWasOpen = useRef(false);
+
+  useLayoutEffect(() => {
+    if (showMobileSidebar && !sidebarWasOpen.current) {
+      tabRefs.current[activeTab]?.focus();
+    } else if (!showMobileSidebar && sidebarWasOpen.current && !isDesktop) {
+      sectionsButton.current?.focus({ preventScroll: true });
+    }
+    sidebarWasOpen.current = showMobileSidebar;
+    if (isDesktop && mobileSidebarOpen) setMobileSidebarOpen(false);
+  }, [activeTab, isDesktop, mobileSidebarOpen, showMobileSidebar]);
+
+  useLayoutEffect(() => {
+    if (contentScroll.current) contentScroll.current.scrollTop = 0;
+  }, [activeTab]);
 
   function handleTabKeyDown(e: React.KeyboardEvent) {
     const tabIds = TABS.map((t) => t.id);
@@ -63,8 +83,6 @@ export function AccountSidebarModal({ onClose, initialTab }: { onClose: () => vo
       const target = e.key === "Home" ? tabIds[0] : tabIds[tabIds.length - 1];
       setActiveTab(target);
       tabRefs.current[target]?.focus();
-    } else if (e.key === "Escape") {
-      onClose();
     }
   }
 
@@ -74,16 +92,26 @@ export function AccountSidebarModal({ onClose, initialTab }: { onClose: () => vo
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (showMobileSidebar) setMobileSidebarOpen(false);
+        else onClose();
+      }}
       role="dialog"
       aria-modal="true"
-      aria-labelledby="account-modal-title"
+      aria-label="Mi cuenta"
     >
-      <div className="pritio-modal-enter flex max-h-[90vh] w-full max-w-4xl rounded-2xl border border-line bg-surface shadow-elevated overflow-hidden">
+      <div className="pritio-modal-enter relative flex h-[90dvh] max-h-[90dvh] w-full max-w-4xl overflow-hidden rounded-2xl border border-line bg-surface shadow-elevated lg:h-auto">
         {/* Sidebar navigation */}
         <aside
+          id="account-section-navigation"
           className={cn(
-            "flex flex-col w-56 min-w-56 border-r border-line bg-surface/50 hidden lg:flex",
-            mobileSidebarOpen && "lg:hidden fixed inset-y-0 left-0 z-50"
+            "flex-col border-r border-line",
+            showMobileSidebar
+              ? "absolute inset-y-0 left-0 z-50 flex w-[17rem] max-w-[85%] bg-surface"
+              : "hidden w-56 min-w-56 bg-surface/50 lg:flex",
           )}
           aria-label="Navegación de cuenta"
         >
@@ -94,7 +122,7 @@ export function AccountSidebarModal({ onClose, initialTab }: { onClose: () => vo
                 {(profile?.fullName || profile?.email || "?").charAt(0).toUpperCase()}
               </div>
               <div className="min-w-0 flex-1">
-                <h2 id="account-modal-title" className="truncate text-lg font-bold leading-snug text-ink">
+                <h2 className="truncate text-lg font-bold leading-snug text-ink">
                   Mi cuenta
                 </h2>
                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
@@ -109,11 +137,21 @@ export function AccountSidebarModal({ onClose, initialTab }: { onClose: () => vo
                   </span>}
                 </div>
               </div>
+              {showMobileSidebar && (
+                <button
+                  type="button"
+                  onClick={() => setMobileSidebarOpen(false)}
+                  aria-label="Cerrar secciones"
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-ink-soft hover:bg-surface-muted"
+                >
+                  <AppIcon glyph={X} />
+                </button>
+              )}
             </div>
           </div>
 
           {/* Navigation tabs */}
-          <nav className="flex-1 overflow-y-auto p-2 space-y-1" role="tablist" aria-label="Secciones de configuración">
+          <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2" role="tablist" aria-label="Secciones de configuración" aria-orientation="vertical">
             {TABS.map((tab) => (
               <button
                 key={tab.id}
@@ -185,34 +223,36 @@ export function AccountSidebarModal({ onClose, initialTab }: { onClose: () => vo
         </aside>
 
         {/* Mobile sidebar overlay */}
-        {mobileSidebarOpen && (
+        {showMobileSidebar && (
           <div
-            className="fixed inset-0 z-40 bg-ink/30 lg:hidden"
+            className="absolute inset-0 z-40 bg-ink/30"
             onClick={() => setMobileSidebarOpen(false)}
             aria-hidden="true"
           />
         )}
 
         {/* Content area */}
-        <div className="flex flex-col flex-1 min-w-0">
+        <div inert={showMobileSidebar} className="flex min-w-0 flex-1 flex-col">
           {/* Mobile header with close and menu button */}
           <div className="lg:hidden flex items-center justify-between p-4 border-b border-line">
             <h2 className="text-lg font-bold text-ink">Mi cuenta</h2>
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                ref={sectionsButton}
                 onClick={() => setMobileSidebarOpen(true)}
-                aria-label="Abrir menú"
-                className="grid h-8 w-8 place-items-center rounded-lg text-ink-muted hover:bg-surface-muted"
+                aria-expanded={showMobileSidebar}
+                aria-controls="account-section-navigation"
+                className="flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-ink-soft hover:bg-surface-muted"
               >
-                <svg className="h-5 w-5" viewBox="0 0 16 16" fill="none">
-                  <path d="M3 4h10M3 8h10M3 12h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
-                </svg>
+                <AppIcon glyph={List} size="sm" />
+                Secciones
               </button>
               <button
+                type="button"
                 onClick={onClose}
                 aria-label="Cerrar configuración"
-                className="grid h-8 w-8 place-items-center rounded-lg text-ink-muted hover:bg-surface-muted hover:text-ink"
+                className="grid h-11 w-11 place-items-center rounded-lg text-ink-soft hover:bg-surface-muted hover:text-ink"
               >
                 <AppIcon glyph={X} />
               </button>
@@ -220,7 +260,7 @@ export function AccountSidebarModal({ onClose, initialTab }: { onClose: () => vo
           </div>
 
           {/* Tab panels */}
-          <div className="flex-1 overflow-y-auto p-4 lg:p-6">
+          <div ref={contentScroll} className="min-h-0 flex-1 overflow-y-auto p-4 lg:p-6">
             <section
               role="tabpanel"
               id="account-panel-identity"

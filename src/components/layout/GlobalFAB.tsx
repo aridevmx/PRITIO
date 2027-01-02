@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { emitAppEvent } from "@/lib/appEvents";
 import type { GlobalViewKey } from "@/components/layout/globalNav";
@@ -29,13 +29,13 @@ export function GlobalFAB({ globalView }: GlobalFABProps) {
     return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
 
-  const handleClick = () => {
+  const handleClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
     if (globalView === "docs") {
       setOpen((o) => !o);
     } else if (globalView === "proyectos") {
       emitAppEvent("pritio:create-project");
     } else {
-      emitAppEvent("pritio:create-task");
+      emitAppEvent("pritio:create-task", { trigger: event.currentTarget });
     }
   };
 
@@ -44,7 +44,8 @@ export function GlobalFAB({ globalView }: GlobalFABProps) {
       <button
         type="button"
         onClick={handleClick}
-        aria-label="Agregar"
+        aria-label="Crear"
+        aria-haspopup={globalView === "docs" ? undefined : "dialog"}
         aria-expanded={globalView === "docs" ? open : undefined}
         data-tour="floating-plus"
         className={cn(

@@ -1,77 +1,103 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { emitAppEvent } from "@/lib/appEvents";
-import type { CreateTaskDialogOptions } from "@/features/tasks/AddTaskDialog";
+import { useId, useRef, useState, type FormEvent } from "react";
+import { ArrowUp, CircleNotch, Plus } from "@phosphor-icons/react";
+import { AppIcon } from "@/components/AppIcon";
+import { useToast } from "@/components/Toast";
+import { useWorkspace } from "@/features/workspaces/WorkspaceProvider";
+import { createTask } from "@/features/tasks/api";
+import { parsePlanLimitError } from "@/features/billing/guarded";
+import { openUpgrade } from "@/features/billing/upgrade";
 
-interface BottomQuickAddProps {
-  onQuickAdd?: (title: string) => void;
-}
-
-/**
- * Barra de captura rápida anclada al fondo de la pantalla (solo Inbox).
- * Sin tarjeta: solo el input. Al enviar (Enter o botón) abre el modal compacto
- * (AddTaskDialog) con el título ya prellenado para terminar la tarea en un par
- * de clicks. Escribir no abre el modal: el input se queda con el foco.
- */
-export function BottomQuickAdd({ onQuickAdd }: BottomQuickAddProps) {
+export function BottomQuickAdd() {
+  const { currentWorkspace, profile } = useWorkspace();
+  const { toast } = useToast();
   const [text, setText] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const pending = useRef(false);
+  const errorId = useId();
 
-  useEffect(() => {
-    const onTasksChanged = () => {
-      setText("");
-      inputRef.current?.focus();
-    };
-    window.addEventListener("pritio:tasks-changed", onTasksChanged);
-    return () => window.removeEventListener("pritio:tasks-changed", onTasksChanged);
-  }, []);
-
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     const title = text.trim();
-    if (!title) return;
-    setText("");
-    if (onQuickAdd) {
-      onQuickAdd(title);
-    } else {
-      emitAppEvent<CreateTaskDialogOptions>("pritio:create-task", { title });
+    if (!title || !currentWorkspace || !profile || pending.current) return;
+    pending.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      const task = await createTask({
+        workspaceId: currentWorkspace.id,
+        createdBy: profile.id,
+        title,
+        kind: "task",
+        quadrant: "later",
+        inboxed: true,
+        visibility: currentWorkspace.type === "family" ? "assigned" : "all",
+      });
+      window.dispatchEvent(
+        new CustomEvent("pritio:tasks-changed", {
+          detail: { task, workspaceId: task.workspaceId },
+        }),
+      );
+      setText("");
+      toast.success("Tarea guardada en Por clasificar.");
+    } catch (err) {
+      const limit = parsePlanLimitError(err);
+      if (limit) {
+        setError("El espacio alcanzó el límite de tareas activas.");
+        openUpgrade(limit, currentWorkspace.id);
+      } else {
+        setError("No se pudo guardar la tarea. Intenta de nuevo.");
+      }
+    } finally {
+      pending.current = false;
+      setSaving(false);
     }
   };
 
   return (
-    <div className="pointer-events-none fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] left-0 right-0 z-[55] px-4 lg:bottom-6 lg:left-72 lg:right-0 lg:px-0">
+    <div data-quick-capture className="pointer-events-none fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] left-0 right-0 z-[55] px-4 lg:bottom-6 lg:left-72 lg:right-0 lg:px-0">
       <form
         onSubmit={handleSubmit}
+        aria-busy={saving}
         className="pointer-events-auto mx-auto w-full max-w-3xl"
       >
-        <div className="flex items-center gap-1 rounded-full border border-line bg-surface/75 py-1 pl-4 pr-1 shadow-elevated backdrop-blur-xl transition-colors focus-within:border-pritio-blue focus-within:ring-2 focus-within:ring-pritio-blue/25">
-          <svg
-            className="h-4 w-4 shrink-0 text-ink-muted"
-            viewBox="0 0 20 20"
-            fill="none"
-            aria-hidden
+        {error && (
+          <p
+            id={errorId}
+            role="alert"
+            className="mb-2 rounded-xl border border-line bg-surface px-4 py-2 text-sm text-ink"
           >
-            <path d="M10 4V16M4 10H16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-          </svg>
+            {error}
+          </p>
+        )}
+        <div className="flex items-center gap-1 rounded-full border border-line bg-surface/75 py-1 pl-4 pr-1 shadow-elevated backdrop-blur-xl transition-colors focus-within:border-pritio-blue focus-within:ring-2 focus-within:ring-pritio-blue/25">
+          <AppIcon glyph={Plus} size="sm" className="shrink-0 text-ink-soft" />
           <input
-            ref={inputRef}
             value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Captura algo o Cmd+K…"
+            onChange={(event) => {
+              setText(event.target.value);
+              setError("");
+            }}
+            placeholder="Captura rápida…"
             aria-label="Captura rápida"
+            aria-describedby={error ? errorId : undefined}
             autoComplete="off"
             spellCheck={false}
-            enterKeyHint="go"
-            className="min-w-0 flex-1 bg-transparent px-2 py-2 text-sm text-ink outline-none placeholder:text-ink-muted"
+            enterKeyHint="done"
+            readOnly={saving}
+            className="min-w-0 flex-1 bg-transparent px-2 py-2 text-base text-ink outline-none placeholder:text-ink-soft lg:text-sm"
           />
           <button
             type="submit"
-            disabled={!text.trim()}
-            aria-label="Crear tarea rápida"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-ink text-white transition-all disabled:cursor-not-allowed disabled:opacity-40 active:scale-95"
+            disabled={!text.trim() || saving || !currentWorkspace || !profile}
+            aria-label={saving ? "Guardando tarea" : "Guardar tarea rápida"}
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-ink text-white transition-colors disabled:cursor-not-allowed disabled:opacity-40 lg:h-9 lg:w-9"
           >
-            <svg className="h-4 w-4" viewBox="0 0 20 20" fill="none">
-              <path d="M10 4v12M5 9l5-5 5 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+            <AppIcon
+              glyph={saving ? CircleNotch : ArrowUp}
+              size="sm"
+              className={saving ? "motion-safe:animate-spin" : undefined}
+            />
           </button>
         </div>
       </form>

@@ -171,6 +171,7 @@ interface DatePickerFieldProps {
   error?: string;
   className?: string;
   align?: "left" | "right";
+  portalTarget?: HTMLElement | null;
 }
 
 const SHORTCUTS: Shortcut[] = [
@@ -191,6 +192,7 @@ export function DatePickerField({
   error,
   className,
   align = "left",
+  portalTarget,
 }: DatePickerFieldProps) {
   const is12 = useTimeFormat() === "12h";
   const { anchorRef, panelRef, open, setOpen, toggle, close, pos } = usePopover<HTMLDivElement>({
@@ -406,7 +408,7 @@ export function DatePickerField({
               </div>
             )}
           </div>,
-          document.body,
+          portalTarget ?? document.body,
         )}
     </div>
   );

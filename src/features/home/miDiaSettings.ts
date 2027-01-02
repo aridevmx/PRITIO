@@ -66,10 +66,9 @@ export async function updateMiDiaSchedule(
 }
 
 /** Get the "today" date string for Mi día based on workspace schedule */
-export function getMiDiaToday(workspace: Workspace | null): string {
+export function getMiDiaToday(workspace: Workspace | null, now = new Date()): string {
   if (!workspace) {
     // Fallback to local midnight
-    const now = new Date();
     const y = now.getFullYear();
     const m = String(now.getMonth() + 1).padStart(2, "0");
     const d = String(now.getDate()).padStart(2, "0");
@@ -81,7 +80,6 @@ export function getMiDiaToday(workspace: Workspace | null): string {
   const [resetHour, resetMinute] = resetTime.split(":").map(Number);
 
   // Get current time in workspace timezone
-  const now = new Date();
   const tzDate = new Date(now.toLocaleString("en-US", { timeZone: tz }));
   
   // Check if we've passed the reset time
@@ -111,9 +109,9 @@ export function isMyDayToday(myDayDate: string | null, workspace: Workspace | nu
 }
 
 /** Get the start of day date for Mi día suggestions */
-export function getMiDiaStartOfDay(workspace: Workspace | null): Date {
+export function getMiDiaStartOfDay(workspace: Workspace | null, now = new Date()): Date {
   if (!workspace) {
-    return new Date();
+    return now;
   }
 
   const tz = workspace.myDayTimezone ?? "America/Mexico_City";
@@ -121,7 +119,6 @@ export function getMiDiaStartOfDay(workspace: Workspace | null): Date {
   const [startHour, startMinute] = startTime.split(":").map(Number);
 
   // Get current time in workspace timezone
-  const now = new Date();
   const tzDate = new Date(now.toLocaleString("en-US", { timeZone: tz }));
   
   // Set to start of day at the configured start time

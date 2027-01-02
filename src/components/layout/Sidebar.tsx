@@ -1,19 +1,18 @@
-import { useCallback, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { cn } from "@/lib/utils";
 import { PritioLogo } from "@/components/PritioLogo";
 import { APP_NAME } from "@/lib/branding";
 import { GLOBAL_VIEWS, type GlobalViewKey } from "@/components/layout/globalNav";
 import { AppIcon } from "@/components/AppIcon";
-import { Plus, SidebarSimple } from "@phosphor-icons/react";
-import { emitAppEvent } from "@/lib/appEvents";
-import { useIsDesktop } from "@/lib/useMediaQuery";
+import { Plus, SidebarSimple, X } from "@phosphor-icons/react";
 
 interface SidebarProps {
   globalView?: GlobalViewKey | null;
   onGlobalViewChange?: (view: GlobalViewKey) => void;
+  isDesktop: boolean;
   isOpen: boolean;
   onClose: () => void;
-  onCreateTask?: () => void;
+  onCreateTask: (trigger?: HTMLButtonElement) => void;
 }
 
 const COLLAPSED_KEY = "pritio:leftSidebarCollapsed";
@@ -29,12 +28,17 @@ function readCollapsed(): boolean {
 export function Sidebar({
   globalView,
   onGlobalViewChange,
+  isDesktop,
   isOpen,
   onClose,
   onCreateTask,
 }: SidebarProps) {
-  const isDesktop = useIsDesktop();
   const [collapsed, setCollapsed] = useState(readCollapsed);
+  const closeButton = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    if (isOpen) closeButton.current?.focus({ preventScroll: true });
+  }, [isOpen]);
 
   /* El rail solo aplica en escritorio; en móvil siempre se muestra completo. */
   const rail = collapsed && isDesktop;
@@ -51,24 +55,36 @@ export function Sidebar({
     });
   };
 
-  const handleCreateTask = useCallback(() => {
-    onCreateTask?.();
+  const handleCreateTask = useCallback((event: MouseEvent<HTMLButtonElement>) => {
+    onCreateTask(isDesktop ? event.currentTarget : undefined);
     onClose();
-    emitAppEvent("pritio:create-task");
-  }, [onCreateTask, onClose]);
+  }, [isDesktop, onCreateTask, onClose]);
 
   return (
     <>
       {isOpen && (
         <div
-          className="fixed inset-0 z-40 bg-ink/30 backdrop-blur-sm lg:hidden"
+          aria-hidden="true"
+          className="fixed inset-0 z-[70] bg-ink/30 backdrop-blur-sm lg:hidden"
           onClick={onClose}
         />
       )}
 
       <aside
+        id="app-sidebar"
+        inert={!isDesktop && !isOpen}
+        role={isOpen ? "dialog" : undefined}
+        aria-modal={isOpen || undefined}
+        aria-label={isOpen ? "Menú de navegación" : undefined}
+        onKeyDown={(event) => {
+          if (isOpen && event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            onClose();
+          }
+        }}
         className={cn(
-          "fixed inset-y-0 left-0 z-50 flex w-[85vw] max-w-72 flex-col border-r border-line bg-surface transition-transform duration-200 lg:static lg:translate-x-0 lg:transition-[width]",
+          "fixed inset-y-0 left-0 z-[71] flex w-[85vw] max-w-72 flex-col border-r border-line bg-surface transition-transform duration-200 motion-reduce:transition-none lg:static lg:z-auto lg:translate-x-0 lg:transition-[width]",
           isOpen ? "translate-x-0" : "-translate-x-full",
           rail ? "lg:w-14" : "lg:w-72",
         )}
@@ -94,8 +110,9 @@ export function Sidebar({
               <button
                 type="button"
                 onClick={handleCreateTask}
-                title="Crear tarea (Cmd+K)"
-                aria-label="Crear tarea"
+                title="Crear (Cmd+K)"
+                aria-label="Crear"
+                aria-haspopup="dialog"
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-r from-pritio-purple to-pritio-blue text-white shadow-sm transition-all hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pritio-purple/40"
                 data-tour="crear-tarea"
               >
@@ -148,6 +165,15 @@ export function Sidebar({
                   Beta
                 </span>
                 <button
+                  ref={closeButton}
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Cerrar menú"
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-ink-soft hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pritio-blue/40 lg:hidden"
+                >
+                  <AppIcon glyph={X} size="lg" />
+                </button>
+                <button
                   type="button"
                   onClick={toggleCollapsed}
                   title="Colapsar menú a iconos"
@@ -158,10 +184,11 @@ export function Sidebar({
                 </button>
               </div>
 
-              {/* Crear Tarea - Botón prominente */}
               <button
                 type="button"
                 onClick={handleCreateTask}
+                aria-label="Crear"
+                aria-haspopup="dialog"
                 className="flex w-full min-h-[48px] items-center gap-3 rounded-xl bg-gradient-to-r from-pritio-purple to-pritio-blue px-4 py-3 text-left font-semibold text-white shadow-sm transition-all hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pritio-purple/40"
                 data-tour="crear-tarea"
               >
@@ -169,7 +196,7 @@ export function Sidebar({
                   <AppIcon glyph={Plus} size="lg" />
                 </span>
                 <div className="flex flex-col">
-                  <span className="text-sm leading-tight">Crear tarea</span>
+                  <span className="text-sm leading-tight">Crear</span>
                   <span className="text-[11px] opacity-80">Cmd+K</span>
                 </div>
               </button>

@@ -36,18 +36,87 @@ Deno.serve(async (req: Request) => {
     const { user } = await getAuthenticatedUser(req);
     if (!user) return json({ error: "No autorizado" }, 401, req);
 
-    const { data: profile } = await supabaseAdmin
-      .from("profiles")
-      .select("stripe_customer_id")
-      .eq("id", user.id)
-      .single();
+    const body = (await req.json().catch(() => ({}))) as {
+      workspaceId?: string;
+      returnUrl?: string;
+    };
 
-    const customerId = profile?.stripe_customer_id as string | null | undefined;
-    if (!customerId) {
-      return json({ error: "No tienes un cliente de pago todavía." }, 400, req);
+    let customerId: string | null = null;
+
+    if (body.workspaceId) {
+      // Workspace permissions are required in addition to owning the Stripe
+      // customer. The customer portal can display other subscriptions and invoices.
+      const { data: member } = await supabaseAdmin
+        .from("workspace_members")
+        .select("role")
+        .eq("workspace_id", body.workspaceId)
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+      if (!member) {
+        return json({ error: "No perteneces a este workspace" }, 403, req);
+      }
+      if (member.role !== "owner" && member.role !== "admin") {
+        return json({ error: "Solo el propietario o un administrador puede abrir el portal." }, 403, req);
+      }
+
+      const { data: subscription, error: subscriptionError } = await supabaseAdmin
+        .from("subscriptions")
+        .select("stripe_subscription_id")
+        .eq("workspace_id", body.workspaceId)
+        .eq("plan", "pro")
+        .maybeSingle();
+      if (subscriptionError) throw subscriptionError;
+
+      if (!subscription) {
+        return json({
+          error: "Este workspace todavía no tiene una suscripción Pro.",
+          code: "no_subscription",
+        }, 400, req);
+      }
+
+      if (!subscription.stripe_subscription_id) {
+        return json({
+          error: "Tu prueba Pro sigue activa. Usa «Activar Pro» para contratar el plan.",
+          code: "no_customer",
+        }, 400, req);
+      }
+      try {
+        const sub = await stripe.subscriptions.retrieve(subscription.stripe_subscription_id);
+        const stripeCustomerId = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
+        const { data: profile, error: profileError } = await supabaseAdmin
+          .from("profiles")
+          .select("stripe_customer_id")
+          .eq("id", user.id)
+          .single();
+        if (profileError) throw profileError;
+        if (profile.stripe_customer_id !== stripeCustomerId) {
+          return json({
+            error: "Solo la cuenta que contrató la suscripción puede abrir su portal de pago.",
+            code: "billing_customer_required",
+          }, 403, req);
+        }
+        customerId = stripeCustomerId;
+      } catch (err) {
+        if ((err as { code?: string }).code !== "resource_missing") throw err;
+      }
+    } else {
+      // Legacy callers without a workspace: fall back to the caller's customer.
+      const { data: profile } = await supabaseAdmin
+        .from("profiles")
+        .select("stripe_customer_id")
+        .eq("id", user.id)
+        .single();
+      customerId = (profile?.stripe_customer_id as string | null | undefined) ?? null;
     }
 
-    const body = (await req.json().catch(() => ({}))) as { returnUrl?: string };
+    if (!customerId) {
+      return json({
+        error: "Este workspace todavía no tiene un cliente de pago.",
+        code: "no_customer",
+      }, 400, req);
+    }
+
     const returnUrl = resolveRedirectUrl(body.returnUrl, "");
 
     const session = await stripe.billingPortal.sessions.create({
@@ -58,6 +127,6 @@ Deno.serve(async (req: Request) => {
     return json({ url: session.url ?? null }, 200, req);
   } catch (err) {
     console.error("stripe-portal error:", err);
-    return json({ error: err instanceof Error ? err.message : "Error abriendo el portal" }, 500, req);
+    return json({ error: "No se pudo abrir el portal de pago." }, 500, req);
   }
 });

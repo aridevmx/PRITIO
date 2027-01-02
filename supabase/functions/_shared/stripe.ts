@@ -1,5 +1,7 @@
-import Stripe from "npm:stripe";
+import Stripe from "stripe";
 import { supabaseAdmin } from "./supabase-client.ts";
+import { APP_URL } from "./app-info.ts";
+import { isAllowedOrigin } from "./cors.ts";
 
 /** Stripe secret key (test mode for local, live for prod). Empty → gateway off. */
 export function getStripe(): Stripe | null {
@@ -7,10 +9,6 @@ export function getStripe(): Stripe | null {
   if (!key) return null;
   return new Stripe(key);
 }
-
-export const APP_URL = Deno.env.get("PUBLIC_APP_URL") ??
-  Deno.env.get("APP_URL") ??
-  "https://app.pritio.com.mx";
 
 /** Map a Stripe subscription.status to the app's allowed statuses. */
 export function mapStripeStatus(status: string): string {
@@ -25,25 +23,34 @@ export async function getOrCreateStripeCustomer(
   userId: string,
   email: string,
 ): Promise<string> {
-  const { data: profile } = await supabaseAdmin
+  const { data: profile, error: profileError } = await supabaseAdmin
     .from("profiles")
     .select("stripe_customer_id")
     .eq("id", userId)
     .single();
 
+  if (profileError) throw profileError;
   const stored = profile?.stripe_customer_id as string | null | undefined;
   if (stored) return stored;
 
-  const customers = await getStripe()!.customers.list({ email, limit: 1 });
-  const existing = customers.data[0];
+  // Prefer a customer already linked to this user; never reuse one linked to
+  // a different account (the same email can back multiple logins).
+  const customers = email
+    ? await getStripe()!.customers.list({ email, limit: 10 })
+    : null;
+  const existing = customers?.data.find((c) => c.metadata?.user_id === userId);
   const customer = existing ??
-    await getStripe()!.customers.create({ email, metadata: { user_id: userId } });
+    await getStripe()!.customers.create(
+      { email: email || undefined, metadata: { user_id: userId } },
+      { idempotencyKey: "pritio-customer-" + userId },
+    );
 
-  await supabaseAdmin
+  const { error: saveError } = await supabaseAdmin
     .from("profiles")
     .update({ stripe_customer_id: customer.id })
     .eq("id", userId);
 
+  if (saveError) throw saveError;
   return customer.id;
 }
 
@@ -67,18 +74,7 @@ export function resolveRedirectUrl(
   path: string,
 ): string {
   if (clientOrigin && isAllowedOrigin(clientOrigin)) {
-    return `${clientOrigin}${path}`;
+    return new URL(path || "/", new URL(clientOrigin).origin).toString();
   }
   return `${APP_URL}${path}`;
-}
-
-function isAllowedOrigin(url: string): boolean {
-  try {
-    const u = new URL(url);
-    const local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
-    if (local) return u.protocol === "http:" || u.protocol === "https:";
-    return u.protocol === "https:" && u.origin === new URL(APP_URL).origin;
-  } catch {
-    return false;
-  }
 }

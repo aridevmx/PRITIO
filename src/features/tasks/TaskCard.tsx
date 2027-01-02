@@ -265,6 +265,9 @@ export function TaskCard({
             {task.kind === "meeting" && (
               <AppIcon glyph={Clock} size="sm" className="mr-1.5 inline-block text-pritio-purple" alt="Junta" />
             )}
+            {task.kind === "event" && (
+              <AppIcon glyph={CalendarBlank} size="sm" className="mr-1.5 inline-block text-pritio-coral" alt="Evento" />
+            )}
             {task.title}
           </span>
 

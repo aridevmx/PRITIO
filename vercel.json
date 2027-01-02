@@ -2,11 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
-      "source": "/invitacion/:id",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/reset-password",
+      "source": "/(.*)",
       "destination": "/index.html"
     }
   ]
