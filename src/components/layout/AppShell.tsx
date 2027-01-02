@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, Navigate, useLocation } from "react-router-dom";
 import { useWorkspace } from "@/features/workspaces/WorkspaceProvider";
 import { useViewPrefs } from "@/lib/viewPrefs";
+import { useIsDesktop } from "@/lib/useMediaQuery";
+import { cn } from "@/lib/utils";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { UserMenu } from "@/components/layout/UserMenu";
 import { MemberPresenceStack } from "@/components/layout/MemberPresenceStack";
@@ -53,12 +55,28 @@ export function AppShell() {
   const { hasFeature } = useBilling();
   const { signOut } = useAuth();
   const { hiddenViews } = useViewPrefs();
+  const isDesktop = useIsDesktop();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const mobileSidebarOpen = sidebarOpen && !isDesktop;
+  const wasMobileSidebarOpen = useRef(false);
   const sidebarTrigger = useRef<HTMLButtonElement>(null);
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const [calendarDate, setCalendarDate] = useState<string | null>(null);
   const [tourOpen, setTourOpen] = useState(false);
   const [workspaceSelectorOpen, setWorkspaceSelectorOpen] = useState(false);
+
+  const closeSidebar = useCallback(() => setSidebarOpen(false), []);
+
+  useLayoutEffect(() => {
+    if (wasMobileSidebarOpen.current && !mobileSidebarOpen && !isDesktop) {
+      sidebarTrigger.current?.focus({ preventScroll: true });
+    }
+    wasMobileSidebarOpen.current = mobileSidebarOpen;
+  }, [isDesktop, mobileSidebarOpen]);
+
+  useEffect(() => {
+    if (isDesktop && sidebarOpen) closeSidebar();
+  }, [closeSidebar, isDesktop, sidebarOpen]);
 
   useEffect(() => {
     try {
@@ -153,9 +171,9 @@ export function AppShell() {
   const handleGlobalViewChange = useCallback(
     (key: GlobalViewKey) => {
       navigate(globalViewPath(key));
-      setSidebarOpen(false);
+      closeSidebar();
     },
-    [navigate],
+    [closeSidebar, navigate],
   );
 
   const handleCreateTask = useCallback((trigger?: HTMLElement) => {
@@ -165,14 +183,14 @@ export function AppShell() {
   // Cmd+K global shortcut
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+      if (!mobileSidebarOpen && (e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
         handleCreateTask();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleCreateTask]);
+  }, [handleCreateTask, mobileSidebarOpen]);
 
   if (globalView === "docs" && !NOTES_AND_BILLING_ENABLED) {
     return <Navigate to="/inbox" replace />;
@@ -228,8 +246,9 @@ export function AppShell() {
       <Sidebar
         globalView={isGlobal ? globalView : null}
         onGlobalViewChange={handleGlobalViewChange}
-        isOpen={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
+        isDesktop={isDesktop}
+        isOpen={mobileSidebarOpen}
+        onClose={closeSidebar}
         onCreateTask={(trigger) => handleCreateTask(trigger ?? sidebarTrigger.current ?? undefined)}
       />
 
@@ -238,12 +257,24 @@ export function AppShell() {
       {NOTES_AND_BILLING_ENABLED && <UpgradeHost />}
       <AddTaskDialog />
       <TourOverlay open={tourOpen} onClose={() => setTourOpen(false)} />
-      <div className="flex flex-1 flex-col overflow-hidden">
+      <div
+        inert={mobileSidebarOpen}
+        className={cn(
+          "relative z-0 flex flex-1 flex-col overflow-hidden lg:static lg:z-auto",
+          mobileSidebarOpen && "[&_[data-quick-capture]]:hidden",
+        )}
+      >
         <header className="sticky top-0 z-60 flex h-14 items-center gap-3 border-b border-line/70 bg-surface/75 px-4 backdrop-blur-xl lg:px-6">
           <button
             ref={sidebarTrigger}
-            onClick={() => setSidebarOpen(true)}
+            onClick={() => {
+              setWorkspaceSelectorOpen(false);
+              setRightPanelOpen(false);
+              setSidebarOpen(true);
+            }}
             aria-label="Abrir menú"
+            aria-expanded={mobileSidebarOpen}
+            aria-controls="app-sidebar"
             className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-ink-soft transition-colors hover:bg-surface-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pritio-blue/40 lg:hidden"
           >
             <AppIcon glyph={List} size="xl" />
@@ -317,8 +348,8 @@ export function AppShell() {
           {renderMain()}
         </main>
 
-        <MobileBottomNav />
-        {globalView !== "inbox" && <GlobalFAB globalView={globalView} />}
+        {!mobileSidebarOpen && <MobileBottomNav />}
+        {!mobileSidebarOpen && globalView !== "inbox" && <GlobalFAB globalView={globalView} />}
       </div>
 
       <RightWidgetPanel
