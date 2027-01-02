@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, Navigate, useLocation } from "react-router-dom";
 import { useWorkspace } from "@/features/workspaces/WorkspaceProvider";
 import { useViewPrefs } from "@/lib/viewPrefs";
@@ -54,6 +54,7 @@ export function AppShell() {
   const { signOut } = useAuth();
   const { hiddenViews } = useViewPrefs();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const sidebarTrigger = useRef<HTMLButtonElement>(null);
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const [calendarDate, setCalendarDate] = useState<string | null>(null);
   const [tourOpen, setTourOpen] = useState(false);
@@ -157,9 +158,9 @@ export function AppShell() {
     [navigate],
   );
 
-  const handleCreateTask = useCallback(() => {
-    emitAppEvent("pritio:create-task");
-  }, []);
+  const handleCreateTask = useCallback((trigger?: HTMLElement) => {
+    emitAppEvent("pritio:create-task", { trigger, fromInbox: globalView === "inbox" });
+  }, [globalView]);
 
   // Cmd+K global shortcut
   useEffect(() => {
@@ -229,7 +230,7 @@ export function AppShell() {
         onGlobalViewChange={handleGlobalViewChange}
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
-        onCreateTask={handleCreateTask}
+        onCreateTask={(trigger) => handleCreateTask(trigger ?? sidebarTrigger.current ?? undefined)}
       />
 
       <PushNotificationInit />
@@ -240,6 +241,7 @@ export function AppShell() {
       <div className="flex flex-1 flex-col overflow-hidden">
         <header className="sticky top-0 z-60 flex h-14 items-center gap-3 border-b border-line/70 bg-surface/75 px-4 backdrop-blur-xl lg:px-6">
           <button
+            ref={sidebarTrigger}
             onClick={() => setSidebarOpen(true)}
             aria-label="Abrir menú"
             className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-ink-soft transition-colors hover:bg-surface-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pritio-blue/40 lg:hidden"

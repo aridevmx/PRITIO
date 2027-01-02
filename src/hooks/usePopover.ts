@@ -69,6 +69,7 @@ export function usePopover<T extends HTMLElement = HTMLButtonElement>({
     }
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
+        e.preventDefault();
         e.stopPropagation();
         setOpen(false);
       }

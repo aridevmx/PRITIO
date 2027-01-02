@@ -9,7 +9,9 @@ const PLAN_LIMIT_PATTERN = /prio_plan_limit:([a-z_]+)/i;
  * generic error handling.
  */
 export function parsePlanLimitError(err: unknown): PlanResource | null {
-  const msg = err instanceof Error ? err.message : String(err ?? "");
+  const msg = err && typeof err === "object" && "message" in err
+    ? String(err.message)
+    : String(err ?? "");
   const match = msg.match(PLAN_LIMIT_PATTERN);
   if (!match) return null;
   const resource = match[1] as PlanResource;

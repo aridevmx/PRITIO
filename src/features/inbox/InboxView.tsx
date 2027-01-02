@@ -269,13 +269,6 @@ export function InboxView() {
     setDialogOpen(true);
   }, []);
 
-  const handleQuickAdd = useCallback(
-    (title: string) => {
-      emitAppEvent("pritio:create-task", { title, fromInbox: true });
-    },
-    [],
-  );
-
   // Cambia de vista y normaliza la URL: /inbox/lista es un enlace heredado
   // que ahora vive dentro de Inbox, así que al salir volvemos a /inbox.
   const selectInboxViewMode = useCallback(
@@ -495,10 +488,11 @@ export function InboxView() {
         <h1 className="text-2xl font-extrabold text-ink">Inbox</h1>
         <button
           type="button"
-          onClick={() => emitAppEvent("pritio:create-task", { fromInbox: true })}
+          onClick={(event) => emitAppEvent("pritio:create-task", { fromInbox: true, trigger: event.currentTarget })}
+          aria-haspopup="dialog"
           className="rounded-lg bg-ink px-3 py-2 text-sm font-semibold text-white hover:bg-ink/90"
         >
-          Nuevo registro
+          Crear
         </button>
       </div>
       <div className={cn("mt-3", inboxViewMode === "agrupado" && "hidden lg:block")}>
@@ -778,7 +772,7 @@ export function InboxView() {
         onCreated={() => {}}
       />
 
-      <BottomQuickAdd onQuickAdd={handleQuickAdd} />
+      <BottomQuickAdd />
     </div>
   );
 }

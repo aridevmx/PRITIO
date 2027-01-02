@@ -1,11 +1,10 @@
-import { useCallback, useState } from "react";
+import { useCallback, useState, type MouseEvent } from "react";
 import { cn } from "@/lib/utils";
 import { PritioLogo } from "@/components/PritioLogo";
 import { APP_NAME } from "@/lib/branding";
 import { GLOBAL_VIEWS, type GlobalViewKey } from "@/components/layout/globalNav";
 import { AppIcon } from "@/components/AppIcon";
 import { Plus, SidebarSimple } from "@phosphor-icons/react";
-import { emitAppEvent } from "@/lib/appEvents";
 import { useIsDesktop } from "@/lib/useMediaQuery";
 
 interface SidebarProps {
@@ -13,7 +12,7 @@ interface SidebarProps {
   onGlobalViewChange?: (view: GlobalViewKey) => void;
   isOpen: boolean;
   onClose: () => void;
-  onCreateTask?: () => void;
+  onCreateTask: (trigger?: HTMLButtonElement) => void;
 }
 
 const COLLAPSED_KEY = "pritio:leftSidebarCollapsed";
@@ -51,11 +50,10 @@ export function Sidebar({
     });
   };
 
-  const handleCreateTask = useCallback(() => {
-    onCreateTask?.();
+  const handleCreateTask = useCallback((event: MouseEvent<HTMLButtonElement>) => {
+    onCreateTask(isDesktop ? event.currentTarget : undefined);
     onClose();
-    emitAppEvent("pritio:create-task");
-  }, [onCreateTask, onClose]);
+  }, [isDesktop, onCreateTask, onClose]);
 
   return (
     <>
@@ -94,8 +92,9 @@ export function Sidebar({
               <button
                 type="button"
                 onClick={handleCreateTask}
-                title="Crear tarea (Cmd+K)"
-                aria-label="Crear tarea"
+                title="Crear (Cmd+K)"
+                aria-label="Crear"
+                aria-haspopup="dialog"
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-r from-pritio-purple to-pritio-blue text-white shadow-sm transition-all hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pritio-purple/40"
                 data-tour="crear-tarea"
               >
@@ -158,10 +157,11 @@ export function Sidebar({
                 </button>
               </div>
 
-              {/* Crear Tarea - Botón prominente */}
               <button
                 type="button"
                 onClick={handleCreateTask}
+                aria-label="Crear"
+                aria-haspopup="dialog"
                 className="flex w-full min-h-[48px] items-center gap-3 rounded-xl bg-gradient-to-r from-pritio-purple to-pritio-blue px-4 py-3 text-left font-semibold text-white shadow-sm transition-all hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pritio-purple/40"
                 data-tour="crear-tarea"
               >
@@ -169,7 +169,7 @@ export function Sidebar({
                   <AppIcon glyph={Plus} size="lg" />
                 </span>
                 <div className="flex flex-col">
-                  <span className="text-sm leading-tight">Crear tarea</span>
+                  <span className="text-sm leading-tight">Crear</span>
                   <span className="text-[11px] opacity-80">Cmd+K</span>
                 </div>
               </button>

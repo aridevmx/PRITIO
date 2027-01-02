@@ -93,6 +93,46 @@ interface PlanBoardProps {
   onTaskMove: (taskId: string, newDate: string) => void;
 }
 
+function DailyTask({
+  task,
+  onTaskMove,
+}: {
+  task: Task;
+  onTaskMove: PlanBoardProps["onTaskMove"];
+}) {
+  const scheduledDay = scheduleDay(task);
+  const action = scheduledDay ? "Mover a otro día" : "Programar";
+  return (
+    <li className="py-3">
+      <p className="min-w-0 break-words text-sm font-medium text-ink">
+        {task.title}
+      </p>
+      <details className="mt-1">
+        <summary
+          aria-label={`${action}: ${task.title}`}
+          className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 rounded-lg pr-3 text-sm font-medium text-ink-soft hover:text-ink [&::-webkit-details-marker]:hidden"
+        >
+          <AppIcon glyph={CalendarBlank} size="sm" />
+          {action}
+        </summary>
+        <label className="flex flex-wrap items-center gap-2 pb-1 text-sm text-ink-soft">
+          Nueva fecha
+          <input
+            type="date"
+            aria-label={`Nueva fecha: ${task.title}`}
+            value={scheduledDay ?? ""}
+            onChange={(event) => {
+              const day = event.currentTarget.value;
+              if (day && day !== scheduledDay) onTaskMove(task.id, day);
+            }}
+            className="min-h-11 max-w-full rounded-lg border border-line bg-surface px-2 text-sm text-ink"
+          />
+        </label>
+      </details>
+    </li>
+  );
+}
+
 export function PlanBoard({ tasks, onTaskMove }: PlanBoardProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [selectedDay, setSelectedDay] = useState(() =>
@@ -113,6 +153,7 @@ export function PlanBoard({ tasks, onTaskMove }: PlanBoardProps) {
   });
   const selectedTasks =
     week.find((day) => day.key === selectedDay)?.tasks ?? [];
+  const unscheduledTasks = tasks.filter((task) => scheduleDay(task) === null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -232,34 +273,7 @@ export function PlanBoard({ tasks, onTaskMove }: PlanBoardProps) {
         ) : (
           <ul className="divide-y divide-line">
             {selectedTasks.map((task) => (
-              <li key={task.id} className="py-3">
-                <p className="min-w-0 break-words text-sm font-medium text-ink">
-                  {task.title}
-                </p>
-                <details className="mt-1">
-                  <summary
-                    aria-label={`Mover a otro día: ${task.title}`}
-                    className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 rounded-lg pr-3 text-sm font-medium text-ink-soft hover:text-ink [&::-webkit-details-marker]:hidden"
-                  >
-                    <AppIcon glyph={CalendarBlank} size="sm" />
-                    Mover a otro día
-                  </summary>
-                  <label className="flex flex-wrap items-center gap-2 pb-1 text-sm text-ink-soft">
-                    Nueva fecha
-                    <input
-                      type="date"
-                      aria-label={`Nueva fecha: ${task.title}`}
-                      value={selectedDay}
-                      onChange={(event) => {
-                        const day = event.currentTarget.value;
-                        if (day && day !== selectedDay)
-                          onTaskMove(task.id, day);
-                      }}
-                      className="min-h-11 max-w-full rounded-lg border border-line bg-surface px-2 text-sm text-ink"
-                    />
-                  </label>
-                </details>
-              </li>
+              <DailyTask key={task.id} task={task} onTaskMove={onTaskMove} />
             ))}
           </ul>
         )}
@@ -303,6 +317,18 @@ export function PlanBoard({ tasks, onTaskMove }: PlanBoardProps) {
           ) : null}
         </DragOverlay>
       </DndContext>
+      {unscheduledTasks.length > 0 && (
+        <details className="mt-4 rounded-xl border border-line bg-surface px-3">
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-ink">
+            Sin fecha ({unscheduledTasks.length})
+          </summary>
+          <ul className="divide-y divide-line border-t border-line">
+            {unscheduledTasks.map((task) => (
+              <DailyTask key={task.id} task={task} onTaskMove={onTaskMove} />
+            ))}
+          </ul>
+        </details>
+      )}
     </>
   );
 }

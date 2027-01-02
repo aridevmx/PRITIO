@@ -10,7 +10,6 @@ import { TaskFormDialog } from "@/features/tasks/TaskFormDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { BottomQuickAdd } from "@/features/inbox/BottomQuickAdd";
 import { InboxGrouping, type InboxGroupMode } from "@/features/inbox/FilterBar";
-import { emitAppEvent } from "@/lib/appEvents";
 import { cn } from "@/lib/utils";
 import { formatTime, useTimeFormat } from "@/lib/timeFormat";
 import { PRESET_COLORS } from "@/features/projects/presetColors";
@@ -408,13 +407,6 @@ export function InboxListView({ kindFilter = "all" }: { kindFilter?: TaskKind | 
     );
   };
 
-  const handleQuickAdd = useCallback(
-    (title: string) => {
-      emitAppEvent("pritio:create-task", { title, fromInbox: true });
-    },
-    [],
-  );
-
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       {/* Toolbar */}
@@ -588,7 +580,7 @@ export function InboxListView({ kindFilter = "all" }: { kindFilter?: TaskKind | 
         variant="danger"
       />
 
-      <BottomQuickAdd onQuickAdd={handleQuickAdd} />
+      <BottomQuickAdd />
     </div>
   );
 }
